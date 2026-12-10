@@ -12,6 +12,7 @@ let ejecutando = false;
 let ultimoResultado = { terminado: null, procesadas: 0, errores: 0, inexistentes: 0, motivo: null };
 const limpiar = v => String(v ?? '').trim();
 const { sumarMinutosLaborales, evaluarConversacion, requiereAviso } = require('./actividad');
+const { repararControlDesdeChatwoot } = require('./control-reconcile');
 
 function configuracion() {
   const base = limpiar(process.env.CHATWOOT_URL).replace(/\/$/, '');
@@ -116,6 +117,9 @@ async function grabarRevision(row, chat) {
   const responsableId = AGENTE_CHATWOOT_ID[chatwootResponsable] ||
     (tieneAsignacionActual ? null : (Number(row.vendedor_id) || null));
   const resultado = evaluarConversacion(chat);
+  // Si falló la notificación al CRM desde el webhook, la revisión periódica
+  // concilia el primer contacto humano y el responsable actual en Control.
+  await repararControlDesdeChatwoot(pool, id, responsableId, resultado.ultimaSalida);
   if (row.respondio_cliente === true && !resultado.ultimaEntrada) {
     console.warn('[CRM] Chatwoot devolvió mensajes pero no una entrada del cliente', {
       chatwoot_conversation_id: id,
