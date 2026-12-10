@@ -1598,7 +1598,8 @@ const alertasCandidatas = await pool.query(`
   WHERE ${filtro} AND ${filtroUsuarioResumen}
     AND cv.derivado = TRUE
     AND cv.fecha_inicio_espera_vendedor IS NOT NULL
-    AND cv.fecha_primera_respuesta_vendedor IS NULL
+    AND (cv.fecha_primera_respuesta_vendedor IS NULL
+         OR cv.fecha_inicio_espera_vendedor > cv.fecha_primera_respuesta_vendedor)
     AND COALESCE(p.estado, 'prospecto') NOT IN ('confirmado', 'perdido', 'demo_coordinada', 'demo_realizada')
   ORDER BY cv.fecha_inicio_espera_vendedor ASC
   LIMIT 100

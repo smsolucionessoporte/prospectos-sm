@@ -556,6 +556,7 @@ router.post("/api/prospectos/reasignar", express.json(), async (req, res) => {
     vendedor_anterior_nombre,
     tipo = "automatica",
     solicitado_por,
+    esperando_respuesta = false,
   } = req.body;
 
   if (!chatwoot_conversation_id) {
@@ -676,7 +677,7 @@ router.post("/api/prospectos/reasignar", express.json(), async (req, res) => {
       SET
         vendedor_id = $2,
         vendedor_nombre = $3,
-        fecha_inicio_espera_vendedor = CASE WHEN $4 = 'manual' THEN NULL ELSE NOW() END,
+        fecha_inicio_espera_vendedor = CASE WHEN $4 = 'manual' AND NOT $5::boolean THEN NULL ELSE NOW() END,
         actualizado_en = NOW()
       WHERE chatwoot_conversation_id = $1
       `,
@@ -685,6 +686,7 @@ router.post("/api/prospectos/reasignar", express.json(), async (req, res) => {
         nuevoResponsable.id,
         vendedor_nombre || nuevoResponsable.nombre,
         tipo === "manual" ? "manual" : "automatica",
+        esperando_respuesta === true,
       ],
     );
 
@@ -2017,7 +2019,8 @@ async function reasignarConversacionVentas(req, res) {
     const textos = [
       { ok: true, texto: `Chatwoot: conversación #${conversationId} asignada a ${data.newAssigneeName}` },
       { ok: !!data.prospectosSynced, texto: data.prospectosSynced ? "Sincronizado con Prospectos" : "Sincronización pendiente o no existe prospecto vinculado" },
-      { ok: !!data.groupNotified || !data.changed, texto: !data.changed ? "Ya estaba asignado, no se duplicó el aviso" : data.groupNotified ? "Aviso enviado al vendedor" : "Aviso pendiente de entrega individual" },
+      { ok: !!data.individualNotified || !data.changed, texto: !data.changed ? "Sin cambio: no se duplicó el aviso individual" : data.individualNotified ? "Aviso individual enviado al nuevo vendedor" : "Aviso individual NO confirmado; revisar el canal" },
+      { ok: !!data.groupNotified || !data.changed, texto: !data.changed ? "Sin cambio: no se duplicó el aviso al grupo" : data.groupNotified ? "Aviso enviado al grupo de Ventas" : "Aviso al grupo pendiente de reintento (Bot de Ventas)" },
       { ok: !!data.privateNoteSaved || !data.changed, texto: !data.changed ? "No se duplicó nota" : data.privateNoteSaved ? "Nota interna guardada" : "Falló la nota interna" }
     ];
     guardarResultadoAccion(req, "Reasignación manual de Ventas", textos);

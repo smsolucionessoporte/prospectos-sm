@@ -10,7 +10,7 @@ test('respuesta humana confirmada limpia el pendiente únicamente si ocurrió de
  await repararControlDesdeChatwoot(pool,3496,13,reply);
  assert.equal(calls.length,2);
  assert.match(calls[0].sql,/fecha_inicio_espera_vendedor <= \$2/);
- assert.match(calls[0].sql,/fecha_primera_respuesta_vendedor IS NULL/);
+ assert.doesNotMatch(calls[0].sql,/fecha_primera_respuesta_vendedor IS NULL/);
  assert.deepEqual(calls[0].args,[3496,reply]);
  assert.match(calls[1].sql,/cv.vendedor_id IS DISTINCT FROM u.id/);
  assert.deepEqual(calls[1].args,[3496,13]);

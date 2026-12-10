@@ -19,7 +19,6 @@ async function repararControlDesdeChatwoot(db, chatId, vendedorId, ultimaRespues
         fecha_inicio_espera_vendedor=NULL, actualizado_en=NOW()
       WHERE chatwoot_conversation_id=$1
         AND fecha_inicio_espera_vendedor IS NOT NULL
-        AND fecha_primera_respuesta_vendedor IS NULL
         AND fecha_inicio_espera_vendedor <= $2`, [id,humano]);
   }
 
