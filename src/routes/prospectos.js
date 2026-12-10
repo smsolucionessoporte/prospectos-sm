@@ -1446,11 +1446,15 @@ router.get("/prospectos/:id", requireAuth, async (req, res) => {
       SELECT p.*, 
         uc.nombre as creado_por_nombre,
         ud.nombre as demo_resp_nombre,
+        cv.vendedor_id AS vendedor_actual_id,
+        ucv.nombre AS vendedor_actual_nombre,
         ur.nombre as relevamiento_por_nombre
       FROM prospectos p
       LEFT JOIN usuarios uc ON p.creado_por = uc.id
       LEFT JOIN usuarios ud ON p.demo_responsable = ud.id
       LEFT JOIN usuarios ur ON p.relevamiento_completado_por = ur.id
+      LEFT JOIN control_ventas cv ON cv.chatwoot_conversation_id = p.chatwoot_conversation_id
+      LEFT JOIN usuarios ucv ON ucv.id = cv.vendedor_id
       WHERE p.id = $1 AND p.eliminado_en IS NULL
     `,
       [req.params.id],
@@ -1491,6 +1495,7 @@ router.get("/prospectos/:id", requireAuth, async (req, res) => {
         <p class="text-muted">El vencimiento no confirma ni pierde automáticamente al cliente. Registrá el resultado desde las acciones de esta ficha.</p>
       </section>` : '';
     const responsableActualNombre =
+      (p.chatwoot_conversation_id && p.vendedor_actual_nombre) ||
       p.demo_resp_nombre || p.creado_por_nombre || "—";
 
     // Acciones disponibles según estado y rol
@@ -2101,8 +2106,14 @@ router.post(
     const { rows: linked } = await pool.query(
       'SELECT chatwoot_conversation_id FROM prospectos WHERE id=$1', [prospectoId]);
     if (linked[0]?.chatwoot_conversation_id) {
+      if (![8, 13].includes(responsableId)) {
+        return res.status(400).send("Solo Rafael o Santiago pueden recibir conversaciones de Ventas");
+      }
       const chatwootAgentId = Number(Object.keys(AGENTE_CHATWOOT_ID).find(
-        agentId => Number(AGENTE_CHATWOOT_ID[agentId]) === responsableId));
+        agentId => [4,19].includes(Number(agentId)) && Number(AGENTE_CHATWOOT_ID[agentId]) === responsableId));
+      if (!Number.isSafeInteger(chatwootAgentId) || chatwootAgentId <= 0) {
+        return res.status(400).send("El vendedor no tiene una cuenta de Chatwoot habilitada para Ventas");
+      }
       req.body.chatwoot_conversation_id = linked[0].chatwoot_conversation_id;
       req.body.chatwoot_agent_id = chatwootAgentId;
       req.body.prospecto_id = prospectoId;
@@ -3703,11 +3714,15 @@ router.get("/prospectos/:id/editar", requireAuth, async (req, res) => {
       SELECT p.*,
         uc.nombre AS creado_por_nombre,
         ud.nombre AS demo_resp_nombre,
+        cv.vendedor_id AS vendedor_actual_id,
+        ucv.nombre AS vendedor_actual_nombre,
         ur.nombre AS relevamiento_por_nombre
       FROM prospectos p
       LEFT JOIN usuarios uc ON p.creado_por = uc.id
       LEFT JOIN usuarios ud ON p.demo_responsable = ud.id
       LEFT JOIN usuarios ur ON p.relevamiento_completado_por = ur.id
+      LEFT JOIN control_ventas cv ON cv.chatwoot_conversation_id = p.chatwoot_conversation_id
+      LEFT JOIN usuarios ucv ON ucv.id = cv.vendedor_id
       WHERE p.id = $1 AND p.eliminado_en IS NULL
     `,
       [req.params.id],
@@ -3733,7 +3748,11 @@ router.get("/prospectos/:id/editar", requireAuth, async (req, res) => {
       responsablesAdmin = usuariosActivos;
     }
 
-    const responsableActualId = p.demo_responsable || p.creado_por || null;
+    const responsableActualId =
+      (p.chatwoot_conversation_id && p.vendedor_actual_id) ||
+      p.demo_responsable || p.creado_por || null;
+    // Solo vendedores habilitados para el canal comercial vinculado a Chatwoot.
+    const responsablesVentas = responsablesAdmin.filter(r => [8, 13].includes(Number(r.id)));
 
     const demoCoordinada =
       p.estado !== "prospecto" && p.estado !== "sin_respuesta";
@@ -3774,7 +3793,9 @@ router.get("/prospectos/:id/editar", requireAuth, async (req, res) => {
 
     const origenLabel =
       origenLabels[p.origen] || p.origen || "Sin identificar";
-    const responsableNombre = p.demo_resp_nombre || p.creado_por_nombre || "—";
+    const responsableNombre =
+      (p.chatwoot_conversation_id && p.vendedor_actual_nombre) ||
+      p.demo_resp_nombre || p.creado_por_nombre || "—";
 
     res.send(
       layout(
@@ -3891,30 +3912,23 @@ router.get("/prospectos/:id/editar", requireAuth, async (req, res) => {
               <div class="field">
                 <label>Responsable</label>
 
-                ${
-                  u.rol === "admin" && !p.chatwoot_conversation_id
-                    ? `
-                      <select name="responsable_id" required>
-                        ${responsablesAdmin
-                          .map(
-                            (r) => `
-                              <option
-                                value="${r.id}"
-                                ${Number(responsableActualId) === Number(r.id) ? "selected" : ""}
-                              >
-                                ${esc(r.nombre)} (${esc(r.rol)})
-                              </option>
-                            `,
-                          )
-                          .join("")}
-                      </select>
-                    `
-                    : `
-                      <input type="text" value="${esc(responsableNombre)}" disabled>
-                      ${u.rol === "admin" && p.chatwoot_conversation_id
-                        ? "" : ""}
-                    `
-                }
+                ${u.rol === "admin" && p.chatwoot_conversation_id ? `
+                  <div class="text-muted" style="margin-bottom:8px">Actual: <strong>${esc(responsableNombre)}</strong></div>
+                  <select name="responsable_id" form="reasignar-comercial-${Number(p.id)}" required aria-label="Nuevo responsable comercial">
+                    <option value="" disabled ${[8,13].includes(Number(responsableActualId)) ? "" : "selected"}>Elegí el nuevo responsable</option>
+                    ${responsablesVentas.map(r => `<option value="${Number(r.id)}" ${Number(responsableActualId) === Number(r.id) ? "selected" : ""}>${esc(r.nombre)}</option>`).join("")}
+                  </select>
+                  <button type="submit" form="reasignar-comercial-${Number(p.id)}" class="btn btn-secondary" style="margin-top:10px" ${responsablesVentas.length ? "" : "disabled"}>
+                    <i class="ti ti-user-edit"></i> Reasignar y notificar
+                  </button>
+                  <small class="text-muted" style="display:block;margin-top:6px">
+                    Acción independiente: actualiza Chatwoot y SM Comercial, avisa al grupo de Ventas y al nuevo asesor. No guarda los otros campos de esta pantalla.
+                  </small>
+                ` : u.rol === "admin" ? `
+                  <select name="responsable_id" required>
+                    ${responsablesAdmin.map(r => `<option value="${Number(r.id)}" ${Number(responsableActualId) === Number(r.id) ? "selected" : ""}>${esc(r.nombre)} (${esc(r.rol)})</option>`).join("")}
+                  </select>
+                ` : `<input type="text" value="${esc(responsableNombre)}" disabled>`}
               </div>
             </div>
           </div>
@@ -4234,6 +4248,12 @@ router.get("/prospectos/:id/editar", requireAuth, async (req, res) => {
 
         </form>
       </div>
+
+      ${u.rol === "admin" && p.chatwoot_conversation_id ? `
+        <form id="reasignar-comercial-${Number(p.id)}"
+              method="POST" action="/prospectos/${Number(p.id)}/responsable"
+              onsubmit="return confirm('¿Confirmás la reasignación? Se actualizará Chatwoot y se avisará al grupo de Ventas y al nuevo asesor. Los demás cambios de esta pantalla no se guardarán.')"></form>
+      ` : ""}
 
             <script>
         document.querySelectorAll('.chip-label input').forEach(input => {

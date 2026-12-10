@@ -61,8 +61,8 @@ const ORIGEN_LABEL = {
     const pagina = Math.max(1, parseInt(req.query.pagina) || 1);
     const porPagina = 20;
     const offset = (pagina - 1) * porPagina;
-    // soporte y vendedor solo ven sus propios prospectos (donde son demo_responsable,
-    // o creado_por si nunca hubo demo) y no pueden filtrar por otro responsable
+    // Filtrar por responsable comercial vigente; la autoría histórica no cambia
+    // al reasignar una conversación vinculada a Chatwoot.
     const usuarioSesion = req.session.usuario;
     const vistaRestringida =
       usuarioSesion.rol === "soporte" || usuarioSesion.rol === "vendedor";
@@ -110,8 +110,8 @@ const ORIGEN_LABEL = {
       where.push(`1=0`);
     }
     if (responsable) {
-      // "responsable" = quien tiene la demo asignada, o quien cargó el prospecto si nunca hubo demo
-      where.push(`COALESCE(p.demo_responsable, p.creado_por) = $${i++}`);
+      // Para conversaciones vinculadas, usar el vendedor actual en control_ventas.
+      where.push(`COALESCE(cv.vendedor_id, p.demo_responsable, p.creado_por) = $${i++}`);
       params.push(responsable);
     }
     if (origen) {
@@ -145,6 +145,7 @@ const ORIGEN_LABEL = {
     const totalResult = await pool.query(
       `SELECT COUNT(*) AS total
       FROM crm_prospectos_comerciales p
+      LEFT JOIN control_ventas cv ON cv.chatwoot_conversation_id = p.chatwoot_conversation_id
       ${whereClause}`,
       params,
     );
@@ -179,10 +180,13 @@ const ORIGEN_LABEL = {
         SELECT p.*, 
           uc.nombre as creado_por_nombre,
           uc.rol as creado_por_rol,
-          ud.nombre as demo_responsable_nombre
+          ud.nombre as demo_responsable_nombre,
+          ucv.nombre as vendedor_actual_nombre
         FROM crm_prospectos_comerciales p
         LEFT JOIN usuarios uc ON p.creado_por = uc.id
         LEFT JOIN usuarios ud ON p.demo_responsable = ud.id
+        LEFT JOIN control_ventas cv ON cv.chatwoot_conversation_id = p.chatwoot_conversation_id
+        LEFT JOIN usuarios ucv ON ucv.id = cv.vendedor_id
         ${whereClause}
         ORDER BY p.actualizado_en DESC
         LIMIT $${i} OFFSET $${i + 1}
@@ -230,7 +234,7 @@ const ORIGEN_LABEL = {
                     <td><span class="badge-estado ${est.color}">${est.label}</span></td>
                     <td class="text-muted">${PROXIMA_ACCION[p.estado] || "—"}</td>          
                     <td class="text-muted">${ORIGEN_LABEL[p.origen] || "—"}</td>
-                    <td class="text-muted">${esc(p.demo_responsable_nombre || p.creado_por_nombre || "—")}</td>
+                    <td class="text-muted">${esc((p.chatwoot_conversation_id && p.vendedor_actual_nombre) || p.demo_responsable_nombre || p.creado_por_nombre || "—")}</td>
                     <td class="text-muted">${fecha}</td>
                     <td>
             <div class="row-actions" onclick="event.stopPropagation()">
