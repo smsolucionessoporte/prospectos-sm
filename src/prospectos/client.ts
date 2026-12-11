@@ -27,7 +27,7 @@ export type ControlVentasEvento =
 export interface ControlVentasPayload {
   chatwoot_conversation_id: number;
   evento: ControlVentasEvento;
-  origen?: "meta" | "google" | "web" | "otro" | null;
+  origen?: "meta" | "google" | "web" | "estados" | "otro" | null;
   origen_detalle?: string | null;
   vendedor_id?: number | null;
   vendedor_nombre?: string | null;
@@ -59,7 +59,7 @@ export interface ProspectosClient {
 
   updateOrigin(
     conversationId: number,
-    origen: "meta" | "google" | "web"
+    origen: "meta" | "google" | "web" | "estados"
   ): Promise<void>;
 
     updateAssignee(
@@ -145,7 +145,7 @@ export function createProspectosClient(
 
     async updateOrigin(
   conversationId: number,
-  origen: "meta" | "google" | "web"
+  origen: "meta" | "google" | "web" | "estados"
 ): Promise<void> {
   const response = await fetch(
     `${baseUrl}/api/prospectos/origen-chatwoot`,

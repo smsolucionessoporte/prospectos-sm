@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS control_ventas (
 
   CHECK (
     origen IS NULL OR
-    origen IN ('meta', 'google', 'web', 'otro')
+    origen IN ('meta', 'google', 'web', 'estados', 'otro')
   ),
 
   CHECK (
@@ -182,7 +182,7 @@ ALTER TABLE control_ventas
 
 ALTER TABLE control_ventas
   ADD CONSTRAINT control_ventas_origen_check
-  CHECK (origen IS NULL OR origen IN ('meta', 'google', 'web', 'otro'));
+  CHECK (origen IS NULL OR origen IN ('meta', 'google', 'web', 'estados', 'otro'));
 
 -- Backfill idempotente: los contactos que ya habíamos identificado como
 -- web mediante origen_detalle dejan de quedar mezclados en "otro".

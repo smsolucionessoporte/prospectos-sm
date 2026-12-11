@@ -290,6 +290,7 @@ router.post("/api/prospectos/auto-crear", express.json(), async (req, res) => {
       "meta",
       "google",
       "web",
+      "estados",
       "otro",
       "prospecto-interno",
     ].includes(origen)
@@ -330,7 +331,7 @@ router.post("/api/prospectos/auto-crear", express.json(), async (req, res) => {
                 creado_por = COALESCE($4, creado_por),
                 rubro = COALESCE($5, rubro),
                 origen = CASE
-                  WHEN $6 IN ('meta', 'google', 'web', 'prospecto-interno') THEN $6
+                  WHEN $6 IN ('meta', 'google', 'web', 'estados', 'prospecto-interno') THEN $6
                   WHEN origen IS NULL OR BTRIM(origen) = '' THEN $6
                   ELSE origen
                 END,
@@ -384,7 +385,7 @@ router.post("/api/prospectos/auto-crear", express.json(), async (req, res) => {
                COALESCE(chatwoot_conversation_id, $4),
              rubro = COALESCE($5, rubro),
              origen = CASE
-               WHEN $6 IN ('meta', 'google', 'web', 'prospecto-interno') THEN $6
+               WHEN $6 IN ('meta', 'google', 'web', 'estados', 'prospecto-interno') THEN $6
                WHEN origen IS NULL OR BTRIM(origen) = '' THEN $6
                ELSE origen
              END,
@@ -467,7 +468,7 @@ router.post("/api/prospectos/auto-crear", express.json(), async (req, res) => {
                   creado_por = COALESCE($4, creado_por),
                   rubro = COALESCE($5, rubro),
                   origen = CASE
-                    WHEN $6 IN ('meta', 'google', 'web', 'prospecto-interno') THEN $6
+                    WHEN $6 IN ('meta', 'google', 'web', 'estados', 'prospecto-interno') THEN $6
                     WHEN origen IS NULL OR BTRIM(origen) = '' THEN $6
                     ELSE origen
                   END,
@@ -758,7 +759,7 @@ router.post(
       });
     }
 
-    if (!["google", "meta", "web"].includes(origen)) {
+    if (!["google", "meta", "web", "estados"].includes(origen)) {
       return res.status(400).json({
         error: "Origen no válido",
       });
@@ -923,11 +924,11 @@ router.post("/api/control-ventas/evento", express.json(), async (req, res) => {
       DO UPDATE SET
         origen = CASE
           -- Si ya identificamos Meta o Google, nunca degradarlo a "otro".
-          WHEN control_ventas.origen IN ('meta', 'google', 'web')
+          WHEN control_ventas.origen IN ('meta', 'google', 'web', 'estados')
             THEN control_ventas.origen
 
           -- Si estaba vacío/otro y ahora conseguimos un origen real, mejorarlo.
-          WHEN EXCLUDED.origen IN ('meta', 'google', 'web')
+          WHEN EXCLUDED.origen IN ('meta', 'google', 'web', 'estados')
             THEN EXCLUDED.origen
 
           -- En cualquier otro caso conservar lo que ya teníamos.
@@ -1749,6 +1750,7 @@ if (req.session.usuario.rol === "admin") {
               {
                 manual: "Manual",
                 meta: "📱 Meta",
+      estados: "📲 Anuncio en estados",
                 google: "🔎 Google",
                 web: "🌐 Web",
                 otro: "❔ Sin identificar",
@@ -3785,6 +3787,7 @@ router.get("/prospectos/:id/editar", requireAuth, async (req, res) => {
     const origenLabels = {
       manual: "Manual",
       meta: "📱 Meta",
+      estados: "📲 Anuncio en estados",
       google: "🔎 Google",
       web: "🌐 Web",
       otro: "❔ Sin identificar",
@@ -3894,6 +3897,7 @@ router.get("/prospectos/:id/editar", requireAuth, async (req, res) => {
                       <select name="origen">
                         <option value="google" ${p.origen === "google" ? "selected" : ""}>Google</option>
                         <option value="meta" ${p.origen === "meta" ? "selected" : ""}>Meta</option>
+                        <option value="estados" ${p.origen === "estados" ? "selected" : ""}>Anuncio en estados</option>
                         <option value="web" ${p.origen === "web" ? "selected" : ""}>Web</option>
                         <option value="prospecto-interno" ${p.origen === "prospecto-interno" ? "selected" : ""}>Referido / Interno</option>
                         <option value="otro" ${p.origen === "otro" ? "selected" : ""}>Sin identificar</option>
@@ -4657,7 +4661,7 @@ let cambioResponsable = null;
     [nuevoOrigen, req.params.id],
   );
 
-  if (["meta", "google", "web", "otro"].includes(nuevoOrigen)) {
+  if (["meta", "google", "web", "estados", "otro"].includes(nuevoOrigen)) {
     await pool.query(
       `
       UPDATE control_ventas

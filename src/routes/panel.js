@@ -1106,6 +1106,7 @@ function renderFlipResultCard({
 function renderResultCard({ title, value, description, cardClass, breakdown, denominators }) {
   const origins = [
     ["📱 Meta", Number(breakdown.meta || 0), Number(denominators.meta || 0)],
+    ["📲 Anuncio en estados", Number(breakdown.estados || 0), Number(denominators.estados || 0)],
     ["🔎🌐 Google / Web", Number(breakdown.google || 0) + Number(breakdown.web || 0), Number(denominators.google || 0) + Number(denominators.web || 0)],
     ["❔ Sin identificar", Number(breakdown.otro || 0), Number(denominators.otro || 0)],
   ];
@@ -1278,6 +1279,7 @@ const filtroUsuarioControl = esAdminControl
       SELECT
         COUNT(*)::int AS entraron,
         COUNT(*) FILTER (WHERE cv.origen = 'meta')::int AS meta,
+        COUNT(*) FILTER (WHERE cv.origen = 'estados')::int AS estados,
         COUNT(*) FILTER (WHERE cv.origen = 'google')::int AS google,
         COUNT(*) FILTER (WHERE cv.origen = 'web')::int AS web,
         COUNT(*) FILTER (WHERE COALESCE(cv.origen, 'otro') = 'otro')::int AS sin_identificar,
@@ -1304,6 +1306,10 @@ const filtroUsuarioControl = esAdminControl
           WHERE cv.respondio_cliente = false
             AND cv.origen = 'meta'
         )::int AS no_respondieron_meta,
+        COUNT(*) FILTER (
+          WHERE cv.respondio_cliente = false
+            AND cv.origen = 'estados'
+        )::int AS no_respondieron_estados,
 
         COUNT(*) FILTER (
           WHERE cv.respondio_cliente = false
@@ -1325,6 +1331,10 @@ const filtroUsuarioControl = esAdminControl
           WHERE cv.clasificacion = 'consulta_erronea'
             AND cv.origen = 'meta'
         )::int AS consultas_erroneas_meta,
+        COUNT(*) FILTER (
+          WHERE cv.clasificacion = 'consulta_erronea'
+            AND cv.origen = 'estados'
+        )::int AS consultas_erroneas_estados,
 
         COUNT(*) FILTER (
           WHERE cv.clasificacion = 'consulta_erronea'
@@ -1348,6 +1358,12 @@ const filtroUsuarioControl = esAdminControl
             AND COALESCE(cv.clasificacion, '') <> 'consulta_erronea'
             AND cv.origen = 'meta'
         )::int AS no_avanzaron_meta,
+        COUNT(*) FILTER (
+          WHERE cv.respondio_cliente = true
+            AND cv.derivado_efectivo = false
+            AND COALESCE(cv.clasificacion, '') <> 'consulta_erronea'
+            AND cv.origen = 'estados'
+        )::int AS no_avanzaron_estados,
 
         COUNT(*) FILTER (
           WHERE cv.respondio_cliente = true
@@ -1375,6 +1391,10 @@ const filtroUsuarioControl = esAdminControl
           WHERE cv.derivado_efectivo = true
             AND cv.origen = 'meta'
         )::int AS derivados_meta,
+        COUNT(*) FILTER (
+          WHERE cv.derivado_efectivo = true
+            AND cv.origen = 'estados'
+        )::int AS derivados_estados,
 
         COUNT(*) FILTER (
           WHERE cv.derivado_efectivo = true
@@ -1407,9 +1427,10 @@ const filtroUsuarioControl = esAdminControl
         END AS motivo,
         COUNT(*)::int AS total,
         COUNT(*) FILTER (WHERE cv.origen = 'meta')::int AS meta,
+        COUNT(*) FILTER (WHERE cv.origen = 'estados')::int AS estados,
         COUNT(*) FILTER (WHERE cv.origen = 'google')::int AS google,
         COUNT(*) FILTER (WHERE cv.origen = 'web')::int AS web,
-        COUNT(*) FILTER (WHERE cv.origen IS NULL OR cv.origen NOT IN ('meta', 'google', 'web'))::int AS otro
+        COUNT(*) FILTER (WHERE cv.origen IS NULL OR cv.origen NOT IN ('meta', 'google', 'web', 'estados'))::int AS otro
       FROM crm_control_ventas_comercial cv
       JOIN LATERAL (
         SELECT p.id, p.estado, p.motivo_perdida, p.demo_fecha
@@ -1434,13 +1455,14 @@ const filtroUsuarioControl = esAdminControl
     const perdidasTotales = perdidasPorMotivo.reduce((a, r) => a + r.total, 0);
     const perdidasPorOrigen = {
       meta: perdidasPorMotivo.reduce((a, r) => a + r.meta, 0),
+      estados: perdidasPorMotivo.reduce((a, r) => a + r.estados, 0),
       google: perdidasPorMotivo.reduce((a, r) => a + r.google, 0),
       web: perdidasPorMotivo.reduce((a, r) => a + r.web, 0),
       otro: perdidasPorMotivo.reduce((a, r) => a + r.otro, 0),
     };
 
     const stats = resumen.rows[0] || {
-      entraron: 0, meta: 0, google: 0, web: 0, sin_identificar: 0, no_respondieron: 0,
+      entraron: 0, meta: 0, google: 0, web: 0, estados: 0, sin_identificar: 0, no_respondieron: 0,
       consultas_erroneas: 0, no_avanzaron: 0, derivados: 0, llegaron_demo: 0, confirmados: 0,
       llegaron_demo_meta: 0, llegaron_demo_google: 0, llegaron_demo_web: 0, llegaron_demo_otro: 0,
       confirmados_meta: 0, confirmados_google: 0, confirmados_web: 0, confirmados_otro: 0,
@@ -1631,13 +1653,14 @@ const alertasCandidatas = await pool.query(`
           <tr>
             <td class="control-seller-name" data-label="Motivo">${esc(r.motivo)}</td>
             <td class="control-number" data-label="Meta">${r.meta}</td>
+            <td class="control-number" data-label="Estados">${r.estados}</td>
             <td class="control-number" data-label="Google">${r.google}</td>
             <td class="control-number" data-label="Web">${r.web}</td>
             <td class="control-number" data-label="Sin identificar / otro">${r.otro}</td>
             <td class="control-number" data-label="Total"><strong>${r.total}</strong>
               <span class="control-table-percent">(${porcentaje(r.total, perdidasTotales)}%)</span></td>
           </tr>`).join("")
-      : `<tr><td colspan="6" class="control-empty">No hay prospectos marcados como perdidos para este período.</td></tr>`;
+      : `<tr><td colspan="7" class="control-empty">No hay prospectos marcados como perdidos para este período.</td></tr>`;
 
     const tiempo = (minutos) => {
       const n = Math.max(0, Number(minutos || 0));
@@ -1774,6 +1797,7 @@ ${esAdminControl ? `
     <div class="control-stats-grid control-stats-grid-four">
       ${renderControlStatCard({title:'Entraron', value:stats.entraron, description:'Total de contactos recibidos',cardClass:'stat-total'})}
       ${renderControlStatCard({title:'Meta',value:stats.meta, description:`${porcentaje(stats.meta,stats.entraron)}% del total · Facebook e Instagram`,cardClass:'stat-meta'})}
+      ${renderControlStatCard({title:'Anuncio en estados',value:stats.estados, description:`${porcentaje(stats.estados,stats.entraron)}% del total · WhatsApp Estados`,cardClass:'stat-meta'})}
       ${renderControlStatCard({title:'Google / Web', value:Number(stats.google||0)+Number(stats.web||0), description:`${porcentaje(Number(stats.google||0)+Number(stats.web||0),stats.entraron)}% del total`,cardClass:'stat-google'})}
       ${renderControlStatCard({title:'Sin identificar',value:stats.sin_identificar||0,description:`${porcentaje(stats.sin_identificar||0,stats.entraron)}% del total`,cardClass:'stat-other'})}
     </div>
@@ -1790,29 +1814,29 @@ ${esAdminControl ? `
         title:'No respondieron',value:stats.no_respondieron,
         description:`${porcentaje(stats.no_respondieron,stats.entraron)}% del total · Sin respuesta al primer mensaje`,
         cardClass:'stat-no-response',
-        breakdown:{meta:stats.no_respondieron_meta,google:stats.no_respondieron_google,web:stats.no_respondieron_web,otro:stats.no_respondieron_otro},
-        denominators:{meta:stats.meta,google:stats.google,web:stats.web,otro:stats.sin_identificar},
+        breakdown:{meta:stats.no_respondieron_meta,estados:stats.no_respondieron_estados,google:stats.no_respondieron_google,web:stats.no_respondieron_web,otro:stats.no_respondieron_otro},
+        denominators:{meta:stats.meta,estados:stats.estados,google:stats.google,web:stats.web,otro:stats.sin_identificar},
       })}
       ${renderResultCard({
         title:'Consultas erróneas',value:stats.consultas_erroneas,
         description:`${porcentaje(stats.consultas_erroneas,stats.entraron)}% del total · Consultas ajenas a ventas`,
         cardClass:'stat-error',
-        breakdown:{meta:stats.consultas_erroneas_meta,google:stats.consultas_erroneas_google,web:stats.consultas_erroneas_web,otro:stats.consultas_erroneas_otro},
-        denominators:{meta:stats.meta,google:stats.google,web:stats.web,otro:stats.sin_identificar},
+        breakdown:{meta:stats.consultas_erroneas_meta,estados:stats.consultas_erroneas_estados,google:stats.consultas_erroneas_google,web:stats.consultas_erroneas_web,otro:stats.consultas_erroneas_otro},
+        denominators:{meta:stats.meta,estados:stats.estados,google:stats.google,web:stats.web,otro:stats.sin_identificar},
       })}
       ${renderResultCard({
         title:'No avanzaron',value:stats.no_avanzaron,
         description:`${porcentaje(stats.no_avanzaron,stats.entraron)}% del total · Respondieron, sin derivación`,
         cardClass:'stat-no-advance',
-        breakdown:{meta:stats.no_avanzaron_meta,google:stats.no_avanzaron_google,web:stats.no_avanzaron_web,otro:stats.no_avanzaron_otro},
-        denominators:{meta:stats.meta,google:stats.google,web:stats.web,otro:stats.sin_identificar},
+        breakdown:{meta:stats.no_avanzaron_meta,estados:stats.no_avanzaron_estados,google:stats.no_avanzaron_google,web:stats.no_avanzaron_web,otro:stats.no_avanzaron_otro},
+        denominators:{meta:stats.meta,estados:stats.estados,google:stats.google,web:stats.web,otro:stats.sin_identificar},
       })}
       ${renderResultCard({
         title:'Derivados',value:stats.derivados,
         description:`${porcentaje(stats.derivados,stats.entraron)}% del total · Pasaron a atención humana`,
         cardClass:'stat-derived control-stat-highlight',
-        breakdown:{meta:stats.derivados_meta,google:stats.derivados_google,web:stats.derivados_web,otro:stats.derivados_otro},
-        denominators:{meta:stats.meta,google:stats.google,web:stats.web,otro:stats.sin_identificar},
+        breakdown:{meta:stats.derivados_meta,estados:stats.derivados_estados,google:stats.derivados_google,web:stats.derivados_web,otro:stats.derivados_otro},
+        denominators:{meta:stats.meta,estados:stats.estados,google:stats.google,web:stats.web,otro:stats.sin_identificar},
       })}
     </div>
   </section>
@@ -1855,11 +1879,12 @@ ${esAdminControl ? `
     </div>
     <div class="control-performance-wrap">
       <table class="control-performance-table">
-        <thead><tr><th>Motivo de pérdida</th><th>Meta</th><th>Google</th><th>Web</th><th>Sin identificar / otro</th><th>Total</th></tr></thead>
+        <thead><tr><th>Motivo de pérdida</th><th>Meta</th><th>Estados</th><th>Google</th><th>Web</th><th>Sin identificar / otro</th><th>Total</th></tr></thead>
         <tbody>${filasPerdidas}
           ${perdidasPorMotivo.length ? `<tr class="control-totals-row">
             <td data-label="Motivo"><strong>Total</strong></td>
             <td data-label="Meta">${perdidasPorOrigen.meta}</td>
+            <td data-label="Estados">${perdidasPorOrigen.estados}</td>
             <td data-label="Google">${perdidasPorOrigen.google}</td>
             <td data-label="Web">${perdidasPorOrigen.web}</td>
             <td data-label="Sin identificar / otro">${perdidasPorOrigen.otro}</td>
