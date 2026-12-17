@@ -16,3 +16,11 @@ test('SM Comercial conserva la espera de recontacto sin borrar la primera respue
   assert.match(route,/AND NOT \$5::boolean THEN NULL ELSE NOW\(\) END/);
   assert.match(panel,/cv\.fecha_inicio_espera_vendedor > cv\.fecha_primera_respuesta_vendedor/);
 });
+
+test('reasignación y consulta de etapa reconocen conversaciones vinculadas a la misma ficha',()=>{
+  const reassign=route.slice(route.indexOf('router.post("/api/prospectos/reasignar"'),route.indexOf('router.get("/api/prospectos/etapa-chatwoot'));
+  const stage=route.slice(route.indexOf('router.get("/api/prospectos/etapa-chatwoot'),route.indexOf('// ─── CONTROL COMERCIAL DESDE CHATWOOT'));
+  for(const fragment of [reassign,stage])assert.match(fragment,/FROM prospectos_chatwoot_conversaciones v\s+WHERE v.chatwoot_conversation_id=\$1 AND v.prospecto_id=p.id/);
+  assert.match(reassign,/chatwoot_conversation_id = \$3/);
+  assert.match(reassign,/derivado = TRUE,\s*fecha_derivacion = COALESCE\(fecha_derivacion,NOW\(\)\)/);
+});

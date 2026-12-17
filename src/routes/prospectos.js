@@ -330,8 +330,16 @@ router.post("/api/prospectos/reasignar", express.json(), async (req, res) => {
         ON uc.id = p.creado_por
       LEFT JOIN usuarios ud
         ON ud.id = p.demo_responsable
-      WHERE p.chatwoot_conversation_id = $1 AND p.eliminado_en IS NULL
+      WHERE (p.chatwoot_conversation_id = $1 OR EXISTS (
+        SELECT 1 FROM prospectos_chatwoot_conversaciones v
+        WHERE v.chatwoot_conversation_id=$1 AND v.prospecto_id=p.id
+      )) AND p.eliminado_en IS NULL
         AND p.estado NOT IN ('perdido','confirmado')
+        AND NOT EXISTS (SELECT 1 FROM crm_chatwoot_exclusiones x
+                        WHERE x.chatwoot_conversation_id=$1)
+        AND NOT EXISTS (SELECT 1 FROM control_ventas cv
+                        WHERE cv.chatwoot_conversation_id=$1 AND cv.clasificacion='consulta_erronea')
+      ORDER BY (p.chatwoot_conversation_id=$1) DESC NULLS LAST, p.id
       LIMIT 1
       FOR UPDATE OF p
       `,
@@ -385,10 +393,11 @@ router.post("/api/prospectos/reasignar", express.json(), async (req, res) => {
         UPDATE prospectos
         SET
           demo_responsable = $1,
+          chatwoot_conversation_id = $3,
           actualizado_en = NOW()
         WHERE id = $2
         `,
-        [nuevoResponsable.id, actual.id],
+        [nuevoResponsable.id, actual.id, chatwoot_conversation_id],
       );
     } else {
       await client.query(
@@ -396,10 +405,11 @@ router.post("/api/prospectos/reasignar", express.json(), async (req, res) => {
         UPDATE prospectos
         SET
           creado_por = $1,
+          chatwoot_conversation_id = $3,
           actualizado_en = NOW()
         WHERE id = $2
         `,
-        [nuevoResponsable.id, actual.id],
+        [nuevoResponsable.id, actual.id, chatwoot_conversation_id],
       );
     }
 
@@ -409,6 +419,8 @@ router.post("/api/prospectos/reasignar", express.json(), async (req, res) => {
       SET
         vendedor_id = $2,
         vendedor_nombre = $3,
+        derivado = TRUE,
+        fecha_derivacion = COALESCE(fecha_derivacion,NOW()),
         fecha_inicio_espera_vendedor = CASE WHEN $4 = 'manual' AND NOT $5::boolean THEN NULL ELSE NOW() END,
         actualizado_en = NOW()
       WHERE chatwoot_conversation_id = $1
@@ -421,6 +433,9 @@ router.post("/api/prospectos/reasignar", express.json(), async (req, res) => {
         esperando_respuesta === true,
       ],
     );
+
+    await client.query(`INSERT INTO prospectos_chatwoot_conversaciones(chatwoot_conversation_id,prospecto_id)
+      VALUES($1,$2) ON CONFLICT(chatwoot_conversation_id) DO NOTHING`,[chatwoot_conversation_id,actual.id]);
 
     const nota = tipo === "manual"
       ? `Reasignación manual solicitada por ${String(solicitado_por || "Administración").slice(0, 120)}: ` +
@@ -560,9 +575,11 @@ router.get("/api/prospectos/etapa-chatwoot/:conversationId", async (req, res) =>
            WHERE x.chatwoot_conversation_id=$1
              AND x.motivo='cliente_activo'
         ) THEN 'cliente_activo'
-        ELSE (SELECT estado FROM crm_prospectos_comerciales
-          WHERE chatwoot_conversation_id=$1
-          ORDER BY actualizado_en DESC NULLS LAST, id DESC LIMIT 1)
+        ELSE (SELECT p.estado FROM crm_prospectos_comerciales p
+          WHERE p.chatwoot_conversation_id=$1 OR EXISTS (
+            SELECT 1 FROM prospectos_chatwoot_conversaciones v
+            WHERE v.chatwoot_conversation_id=$1 AND v.prospecto_id=p.id)
+          ORDER BY (p.chatwoot_conversation_id=$1) DESC NULLS LAST, p.actualizado_en DESC NULLS LAST, p.id DESC LIMIT 1)
         END AS estado`,
       [conversationId],
     );
