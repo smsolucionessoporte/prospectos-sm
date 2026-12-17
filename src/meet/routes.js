@@ -108,12 +108,19 @@ function iniciarAvisosMeet(){setInterval(()=>procesarAvisos().catch(console.erro
 function estadoValido(p){return ['prospecto','sin_respuesta','demo_coordinada'].includes(p.estado);}
 function fechaLocal(date){return `${date}T${MEET_GRUPAL.am.hora}`;}
 function htmlReserva(token,contenido){return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SM Soluciones | Demostración</title><style>body{font:16px system-ui,sans-serif;background:#f4f6fb;color:#172139;margin:0;padding:24px}.card{max-width:550px;margin:38px auto;background:white;border:1px solid #dde3eb;border-radius:14px;padding:28px;box-shadow:0 7px 30px #1324420a}h1{font-size:24px}p{line-height:1.5}label{display:block;font-weight:600;margin:16px 0 6px}input,select,button{font:inherit;padding:12px;width:100%;box-sizing:border-box;border-radius:8px;border:1px solid #cbd5e1}button{background:#2162e9;color:white;border:0;cursor:pointer;margin-top:20px;font-weight:bold}.muted{color:#58667c;font-size:14px}.error{color:#ba1a1a}a{color:#215bd4}</style></head><body><main class="card"><small>SM SOLUCIONES</small><h1>Coordinar demostración</h1>${contenido}</main></body></html>`;}
+// El alta automática queda cerrada por defecto, incluso con enlaces emitidos
+// anteriormente. No afecta la coordinación interna ni las demos ya reservadas.
+const autoBookingEnabled=()=>process.env.DEMO_AUTO_BOOKING_ENABLED==='true';
+const bookingDisabledMessage='<p>La reserva automática de demostraciones no está disponible. Escribinos por WhatsApp para que un asesor comercial coordine tu demostración.</p>';
+function bookingDisabled(res){return res.status(410).send(htmlReserva('',bookingDisabledMessage));}
 router.post('/api/demos/booking-link',express.json(),(req,res)=>{
  if(!process.env.AUTOMATION_API_KEY||req.headers['x-api-key']!==process.env.AUTOMATION_API_KEY)return res.status(401).json({error:'No autorizado'});
+ if(!autoBookingEnabled())return res.status(410).json({error:'Autoinscripción a demostraciones deshabilitada'});
  try{const t=issue(req.body?.chatwoot_conversation_id);return res.json({ok:true,url:`${SITE()}/demo/reservar?token=${encodeURIComponent(t)}`});}
  catch(error){return res.status(503).json({error:error.message});}
 });
 router.get('/demo/reservar',async(req,res)=>{
+ if(!autoBookingEnabled())return bookingDisabled(res);
  let id;try{id=verify(req.query.token);}catch(e){return res.status(400).send(htmlReserva('',`<p class="error">${esc(e.message)}</p>`));}
  const {rows}=await pool.query('SELECT id,estado FROM prospectos WHERE chatwoot_conversation_id=$1 LIMIT 1',[id]);
  if(!rows.length)return res.status(409).send(htmlReserva('',`<p>Tu ficha todavía no está disponible. Escribinos en WhatsApp para que un asesor pueda coordinar la demostración.</p>`));
@@ -128,6 +135,7 @@ router.get('/demo/reservar',async(req,res)=>{
  return res.send(htmlReserva(req.query.token,content));
 });
 router.post('/demo/reservar',express.urlencoded({extended:false}),async(req,res)=>{
+ if(!autoBookingEnabled())return bookingDisabled(res);
  let cid;try{cid=verify(req.body.token);}catch(e){return res.status(400).send(htmlReserva('',`<p class="error">${esc(e.message)}</p>`));}
  const personal=req.body.tipo==='personalizada';let slot=null;
  if(!personal){const match=String(req.body.turno||'').match(/^(\d{4}-\d\d-\d\d)\|(am|pm)$/);

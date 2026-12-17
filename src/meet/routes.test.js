@@ -8,6 +8,7 @@ const old={query:pool.query,connect:pool.connect};
 const user={id:251,contacto:'Eleonora Schaab',telefono:'+5493777339918',estado:'prospecto',demo_responsable:null,creado_por:8,chatwoot_conversation_id:3053};
 process.env.DEMO_BOOKING_SECRET='test-only-secret-for-signed-links-2026';
 process.env.AUTOMATION_API_KEY='test-api-key';
+process.env.DEMO_AUTO_BOOKING_ENABLED='true';
 const statements=[];
 function reply(sql){
  statements.push(String(sql));
@@ -28,6 +29,25 @@ test.after(async()=>{pool.query=old.query;pool.connect=old.connect;await new Pro
 test('no permite generar enlaces de reserva sin clave interna',async()=>{
  const response=await fetch(`${base}/api/demos/booking-link`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({chatwoot_conversation_id:3053})});
  assert.equal(response.status,401);
+});
+test('autoinscripción deshabilitada por defecto: no genera enlaces ni acepta reservas anteriores',async()=>{
+ const original=process.env.DEMO_AUTO_BOOKING_ENABLED;
+ delete process.env.DEMO_AUTO_BOOKING_ENABLED;
+ try{
+  statements.length=0;
+  const response=await fetch(`${base}/api/demos/booking-link`,{method:'POST',headers:{'content-type':'application/json','x-api-key':process.env.AUTOMATION_API_KEY},body:JSON.stringify({chatwoot_conversation_id:3053})});
+  assert.equal(response.status,410);
+  const token=issue(3053);
+  const page=await fetch(`${base}/demo/reservar?token=${encodeURIComponent(token)}`);
+  assert.equal(page.status,410);assert.match(await page.text(),/asesor comercial/);
+  for(const tipo of ['grupal','personalizada']){
+   const post=await fetch(`${base}/demo/reservar`,{method:'POST',body:new URLSearchParams({token,tipo,turno:'2026-12-20|am'}),redirect:'manual'});
+   assert.equal(post.status,410);assert.match(await post.text(),/reserva automática/);
+  }
+  assert.equal(statements.length,0,'No se debe consultar ni actualizar el prospecto');
+ }finally{
+  if(original===undefined)delete process.env.DEMO_AUTO_BOOKING_ENABLED;else process.env.DEMO_AUTO_BOOKING_ENABLED=original;
+ }
 });
 test('emite enlace personal protegido y permite elegir ambos horarios y otra opción',async()=>{
  const response=await fetch(`${base}/api/demos/booking-link`,{method:'POST',headers:{'content-type':'application/json','x-api-key':process.env.AUTOMATION_API_KEY},body:JSON.stringify({chatwoot_conversation_id:3053})});
