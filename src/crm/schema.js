@@ -55,6 +55,7 @@ async function iniciarCRM() {
     );
     -- Las fichas eliminadas quedan archivadas y fuera de las métricas, sin destruir historial.
     ALTER TABLE prospectos ADD COLUMN IF NOT EXISTS eliminado_en TIMESTAMPTZ;
+    ALTER TABLE prospectos ADD COLUMN IF NOT EXISTS nombre_provisional BOOLEAN NOT NULL DEFAULT FALSE;
     ALTER TABLE prospectos ADD COLUMN IF NOT EXISTS eliminado_por INTEGER REFERENCES usuarios(id);
     -- Exclusión lógica persistente: cliente existente o ficha descartada no son leads nuevos.
     -- No se borran datos históricos de auditoría ni se altera Chatwoot.
@@ -72,13 +73,16 @@ async function iniciarCRM() {
              WHERE v.chatwoot_conversation_id=cv.chatwoot_conversation_id
                AND v.prospecto_id IN (SELECT p.id FROM prospectos p
                  WHERE p.chatwoot_conversation_id=x.chatwoot_conversation_id))
-      ) AND NOT EXISTS (SELECT 1 FROM prospectos p
+      ) AND (cv.clasificacion='consulta_erronea' OR NOT EXISTS (SELECT 1 FROM prospectos p
         WHERE p.eliminado_en IS NOT NULL AND
         (p.chatwoot_conversation_id=cv.chatwoot_conversation_id OR
           EXISTS (SELECT 1 FROM prospectos_chatwoot_conversaciones v
-            WHERE v.prospecto_id=p.id AND v.chatwoot_conversation_id=cv.chatwoot_conversation_id)));
+            WHERE v.prospecto_id=p.id AND v.chatwoot_conversation_id=cv.chatwoot_conversation_id))));
     CREATE OR REPLACE VIEW crm_prospectos_comerciales AS
       SELECT p.* FROM prospectos p WHERE p.eliminado_en IS NULL AND NOT EXISTS (
+        SELECT 1 FROM control_ventas cv WHERE cv.chatwoot_conversation_id=p.chatwoot_conversation_id
+          AND cv.clasificacion='consulta_erronea'
+      ) AND NOT EXISTS (
         SELECT 1 FROM crm_chatwoot_exclusiones x
         WHERE x.chatwoot_conversation_id=p.chatwoot_conversation_id
            OR EXISTS (SELECT 1 FROM prospectos_chatwoot_conversaciones v

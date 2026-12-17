@@ -260,285 +260,16 @@ router.post('/api/prospectos/responsable-chatwoot', express.json(), async (req, 
 });
 
 // ─── ALTA AUTOMÁTICA DESDE AUTOMATIZACIÓN EXTERNA (Chatwoot) ─────────────────
+const { registrarProspectoChatwoot, archivarConsultaErronea } = require('../crm/ingreso-chatwoot');
 router.post("/api/prospectos/auto-crear", express.json(), async (req, res) => {
-  const apiKey = req.headers["x-api-key"];
-
-  if (apiKey !== process.env.AUTOMATION_API_KEY) {
-    return res.status(401).json({ error: "No autorizado" });
-  }
-
-  const {
-    nombre_contacto,
-    telefono,
-    rubro,
-    origen,
-    chatwoot_agent_id,
-    chatwoot_conversation_id,
-  } = req.body;
-
-  if (!telefono) {
-    return res.status(400).json({ error: "Falta teléfono" });
-  }
-
+  if (!process.env.AUTOMATION_API_KEY || req.headers["x-api-key"] !== process.env.AUTOMATION_API_KEY)
+    return res.status(401).json({error:"No autorizado"});
   try {
-    const creadoPor = AGENTE_CHATWOOT_ID[chatwoot_agent_id] || null;
-
-    // Esta ruta es exclusiva de automatizaciones de Chatwoot.
-    // Nunca registrar como "manual" un alta automática por falta de origen:
-    // si todavía no se pudo identificar, debe quedar como "otro".
-    const origenNormalizado = [
-      "meta",
-      "google",
-      "web",
-      "estados",
-      "otro",
-      "prospecto-interno",
-    ].includes(origen)
-      ? origen
-      : "otro";
-
-    const rubroNormalizado =
-      typeof rubro === "string" && rubro.trim()
-        ? rubro.trim()
-        : null;
-
-    // No reabrir por webhook una conversación archivada o cliente activo.
-    if (chatwoot_conversation_id) {
-      const { rows: excluidas } = await pool.query(
-        'SELECT 1 FROM crm_chatwoot_exclusiones WHERE chatwoot_conversation_id=$1',
-        [chatwoot_conversation_id]);
-      if (excluidas.length) return res.json({ ok:true, excluido:true, motivo:'cliente_activo_o_descartado' });
-    }
-    // 1. Buscar primero por conversación de Chatwoot.
-    if (chatwoot_conversation_id) {
-      const { rows: porConversacion } = await pool.query(
-        `SELECT id
-         FROM crm_prospectos_comerciales
-         WHERE chatwoot_conversation_id = $1
-         LIMIT 1`,
-        [chatwoot_conversation_id],
-      );
-
-      if (porConversacion.length) {
-        const prospectoId = porConversacion[0].id;
-
-        // Si vuelve a llegar el webhook, actualizamos los datos
-        // disponibles en lugar de crear otro prospecto.
-        await pool.query(
-          `UPDATE prospectos
-            SET contacto = COALESCE($2, contacto),
-                telefono = COALESCE($3, telefono),
-                creado_por = COALESCE($4, creado_por),
-                rubro = COALESCE($5, rubro),
-                origen = CASE
-                  WHEN $6 IN ('meta', 'google', 'web', 'estados', 'prospecto-interno') THEN $6
-                  WHEN origen IS NULL OR BTRIM(origen) = '' THEN $6
-                  ELSE origen
-                END,
-                actualizado_en = NOW()
-            WHERE id = $1`,
-        [
-          prospectoId,
-          nombre_contacto || null,
-          telefono || null,
-          creadoPor,
-          rubroNormalizado,
-          origenNormalizado,
-        ],        
-        );
-
-        console.log(
-          "DEBUG auto-crear: prospecto ya existente por conversación",
-          chatwoot_conversation_id,
-          "id",
-          prospectoId,
-        );
-
-        return res.status(200).json({
-          ok: true,
-          duplicado: true,
-          actualizado: true,
-          id: prospectoId,
-        });
-      }
-    }
-
-    // 2. Protección adicional por teléfono.
-    const variantes = normalizarTelefono(telefono);
-
-    const { rows: porTelefono } = await pool.query(
-      `SELECT id, chatwoot_conversation_id
-       FROM crm_prospectos_comerciales
-       WHERE telefono = ANY($1)
-       LIMIT 1`,
-      [variantes],
-    );
-
-    if (porTelefono.length) {
-      const prospectoId = porTelefono[0].id;
-
-      await pool.query(
-        `UPDATE prospectos
-         SET contacto = COALESCE($2, contacto),
-             creado_por = COALESCE($3, creado_por),
-             chatwoot_conversation_id =
-               COALESCE(chatwoot_conversation_id, $4),
-             rubro = COALESCE($5, rubro),
-             origen = CASE
-               WHEN $6 IN ('meta', 'google', 'web', 'estados', 'prospecto-interno') THEN $6
-               WHEN origen IS NULL OR BTRIM(origen) = '' THEN $6
-               ELSE origen
-             END,
-             actualizado_en = NOW()
-         WHERE id = $1`,
-        [
-          prospectoId,
-          nombre_contacto || null,
-          creadoPor,
-          chatwoot_conversation_id || null,
-          rubroNormalizado,
-          origenNormalizado,
-        ],
-      );
-
-      console.log(
-        "DEBUG auto-crear: prospecto ya existente por teléfono, id",
-        prospectoId,
-      );
-
-      return res.status(200).json({
-        ok: true,
-        duplicado: true,
-        actualizado: true,
-        id: prospectoId,
-      });
-    }
-
-        // 3. No existe: intentar crear prospecto.
-        // ON CONFLICT protege contra dos webhooks concurrentes de la misma
-        // conversación. La BD tiene un índice UNIQUE sobre
-        // chatwoot_conversation_id.
-        const result = await pool.query(
-          `INSERT INTO prospectos (
-            nombre_negocio,
-            contacto,
-            telefono,
-            rubro,
-            nota_prospecto,
-            creado_por,
-            origen,
-            chatwoot_conversation_id
-          )
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-          ON CONFLICT (chatwoot_conversation_id)
-            WHERE chatwoot_conversation_id IS NOT NULL
-          DO NOTHING
-          RETURNING id`,
-            [
-            null,                              // nombre_negocio
-            nombre_contacto || null,           // contacto
-            telefono,                          // telefono
-            rubroNormalizado || "Otro",          // rubro
-            null,                              // nota_prospecto
-            creadoPor,                         // creado_por
-            origenNormalizado,                 // origen
-            chatwoot_conversation_id || null,  // chatwoot_conversation_id
-          ],
-        );
-
-        // Si otro request creó la misma conversación entre nuestro SELECT
-        // y el INSERT, PostgreSQL evita el duplicado. Recuperamos ese registro
-        // y respondemos como actualización/duplicado.
-        if (result.rows.length === 0) {
-          const { rows: existente } = await pool.query(
-            `SELECT id
-            FROM crm_prospectos_comerciales
-            WHERE chatwoot_conversation_id = $1
-            LIMIT 1`,
-            [chatwoot_conversation_id],
-          );
-
-          if (existente.length) {
-            const prospectoId = existente[0].id;
-
-            await pool.query(
-              `UPDATE prospectos
-              SET contacto = COALESCE($2, contacto),
-                  telefono = COALESCE($3, telefono),
-                  creado_por = COALESCE($4, creado_por),
-                  rubro = COALESCE($5, rubro),
-                  origen = CASE
-                    WHEN $6 IN ('meta', 'google', 'web', 'estados', 'prospecto-interno') THEN $6
-                    WHEN origen IS NULL OR BTRIM(origen) = '' THEN $6
-                    ELSE origen
-                  END,
-                  actualizado_en = NOW()
-              WHERE id = $1`,
-              [
-                prospectoId,
-                nombre_contacto || null,
-                telefono || null,
-                creadoPor,
-                rubroNormalizado,
-                origenNormalizado,
-              ],
-            );
-
-            console.log(
-              "DEBUG auto-crear: alta concurrente detectada; se reutiliza prospecto",
-              prospectoId,
-              "conversation_id",
-              chatwoot_conversation_id,
-            );
-
-            return res.status(200).json({
-              ok: true,
-              duplicado: true,
-              actualizado: true,
-              id: prospectoId,
-            });
-          }
-
-          throw new Error(
-            "Conflicto al crear prospecto pero no se encontró el registro existente",
-          );
-        }
-
-    const prospectoId = result.rows[0].id;
-
-    await pool.query(
-      `INSERT INTO historial_estados (
-         prospecto_id,
-         estado_anterior,
-         estado_nuevo,
-         usuario_id,
-         nota
-       )
-       VALUES ($1, NULL, 'prospecto', $2, 'Alta automática desde Chatwoot')`,
-      [prospectoId, creadoPor],
-    );
-
-    console.log(
-      "DEBUG auto-crear: prospecto creado, id",
-      prospectoId,
-      "conversation_id",
-      chatwoot_conversation_id,
-      "creado_por",
-      creadoPor,
-      "origen",
-      origen,
-    );
-
-    return res.status(201).json({
-      ok: true,
-      id: prospectoId,
-    });
-  } catch (err) {
-    console.error("Error creando prospecto automático:", err);
-
-    return res.status(500).json({
-      error: "Error interno",
-    });
+    const result=await registrarProspectoChatwoot(pool,req.body||{});
+    return res.status(result.duplicado||result.excluido?200:201).json(result);
+  }catch(error){
+    console.error("[CRM] Error sincronizando prospecto Chatwoot",error.message);
+    return res.status(error.status||500).json({error:error.status?error.message:"Error interno"});
   }
 });
 
@@ -970,6 +701,7 @@ if (evento === "consulta_erronea") {
 
   try {
     await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('cw-prospecto:'||$1::text,0))",[chatwoot_conversation_id]);
 
     // Una consulta errónea nunca debe quedar contabilizada como derivada
     // ni asociada a un vendedor.
@@ -995,15 +727,7 @@ if (evento === "consulta_erronea") {
       [chatwoot_conversation_id],
     );
 
-    // Si llegó a crearse un prospecto antes de detectar que la consulta
-    // era errónea, eliminarlo del circuito comercial.
-    await client.query(
-      `
-      UPDATE prospectos SET eliminado_en=COALESCE(eliminado_en,NOW()),actualizado_en=NOW()
-      WHERE chatwoot_conversation_id = $1
-      `,
-      [chatwoot_conversation_id],
-    );
+    await archivarConsultaErronea(client,chatwoot_conversation_id);
 
     await client.query("COMMIT");
   } catch (err) {

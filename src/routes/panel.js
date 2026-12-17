@@ -102,13 +102,17 @@ const ORIGEN_LABEL = {
     let params = [];
     let i = 1;
 
+    // «No derivados» es un grupo adicional, oculto por defecto y disponible
+    // para la vista administrativa. No altera el estado real de la ficha.
+    const incluirNoDerivados = !vistaRestringida && req.query.no_derivados === "1";
+    const sinDerivar = "(p.chatwoot_conversation_id IS NOT NULL AND COALESCE(cv.vendedor_id,p.demo_responsable,p.creado_por) IS NULL)";
+    const grupos = [];
     if (estadosSeleccionados.length) {
-      where.push(`p.estado = ANY($${i++})`);
+      grupos.push(`(NOT ${sinDerivar} AND p.estado = ANY($${i++}))`);
       params.push(estadosSeleccionados);
-    } else {
-      // ningún estado tildado => no mostrar nada
-      where.push(`1=0`);
     }
+    if (incluirNoDerivados) grupos.push(sinDerivar);
+    where.push(grupos.length ? "(" + grupos.join(" OR ") + ")" : "1=0");
     if (responsable) {
       // Para conversaciones vinculadas, usar el vendedor actual en control_ventas.
       where.push(`COALESCE(cv.vendedor_id, p.demo_responsable, p.creado_por) = $${i++}`);
@@ -158,6 +162,7 @@ const ORIGEN_LABEL = {
 
       qs.set("filtrado", "1");
       qs.set("pagina", String(nuevaPagina));
+      if (incluirNoDerivados) qs.set("no_derivados", "1");
 
       if (buscar) qs.set("buscar", buscar);
       if (origen) qs.set("origen", origen);
@@ -177,7 +182,7 @@ const ORIGEN_LABEL = {
 
     const prospectos = await pool.query(
       `
-        SELECT p.*, 
+        SELECT p.*, ${sinDerivar} AS no_derivado,
           uc.nombre as creado_por_nombre,
           uc.rol as creado_por_rol,
           ud.nombre as demo_responsable_nombre,
@@ -206,6 +211,7 @@ const ORIGEN_LABEL = {
     // Cantidad de filtros "no default" activos, para el badge del botón Filtros
     let filtrosActivosCount = 0;
     if (responsable && !vistaRestringida) filtrosActivosCount++;
+    if (incluirNoDerivados) filtrosActivosCount++;
     if (
       estadosSeleccionados.length !== ESTADOS_DEFAULT.length ||
       !ESTADOS_DEFAULT.every((e) => estadosSeleccionados.includes(e))
@@ -231,8 +237,8 @@ const ORIGEN_LABEL = {
                     <td>${esc(p.telefono || "—")}</td>
                     <td>${esc(p.rubro || "—")}</td>
                     <td>${esc(p.plan_ofrecido || "—")}</td>
-                    <td><span class="badge-estado ${est.color}">${est.label}</span></td>
-                    <td class="text-muted">${PROXIMA_ACCION[p.estado] || "—"}</td>          
+                    <td><span class="badge-estado ${est.color}">${p.no_derivado ? "No derivado" : est.label}</span></td>
+                    <td class="text-muted">${p.no_derivado ? "Asignar / recontactar" : PROXIMA_ACCION[p.estado] || "—"}</td>          
                     <td class="text-muted">${ORIGEN_LABEL[p.origen] || "—"}</td>
                     <td class="text-muted">${esc((p.chatwoot_conversation_id && p.vendedor_actual_nombre) || p.demo_responsable_nombre || p.creado_por_nombre || "—")}</td>
                     <td class="text-muted">${fecha}</td>
@@ -449,6 +455,7 @@ const ORIGEN_LABEL = {
             <fieldset class="filter-states-fieldset">
               <legend><i class="ti ti-adjustments-horizontal"></i> Estados de los prospectos</legend>
               <div class="filter-row-estados">
+                ${!vistaRestringida ? `<label class="estado-check"><input type="checkbox" name="no_derivados" value="1" ${incluirNoDerivados ? "checked" : ""}> No derivados</label>` : ""}
                 ${Object.entries(ESTADOS).map(([key, meta]) => `
                   <label class="estado-check">
                     <input type="checkbox" name="estados" value="${key}" ${estadosSeleccionados.includes(key) ? "checked" : ""}>
