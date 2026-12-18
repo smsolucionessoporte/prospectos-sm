@@ -83,3 +83,12 @@ test('el filtro no derivados es opt-in, persiste en paginación y usa el respons
   assert.match(s,/COALESCE\(cv.vendedor_id,p.demo_responsable,p.creado_por\) IS NULL/);
   assert.match(s,/if \(incluirNoDerivados\) qs.set\("no_derivados", "1"\)/);
 });
+
+
+test('exclusión de soporte archiva la ficha aislada y desvincula el responsable de agenda',async()=>{
+  const f=fixture(); await registrarProspectoChatwoot(f.pool,initial);
+  await archivarConsultaErronea(f.db,3606,"Consulta de soporte");
+  assert.equal(f.prospects[0].eliminado_en,true);
+  assert.ok(f.calls.some(c=>c.sql.includes('responsable_id=NULL')));
+  assert.ok(f.calls.some(c=>c.sql.includes('campania_destinatarios')&&c.args[1]==='Consulta de soporte'));
+});

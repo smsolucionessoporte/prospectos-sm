@@ -615,13 +615,21 @@ router.post("/api/control-ventas/evento", express.json(), async (req, res) => {
 
   // Marcar cliente activo es una exclusión lógica irreversible por webhooks:
   // conservar auditoría, cerrar tareas, excluirlo de todas las estadísticas.
-  if (evento === 'cliente_activo') {
+  if (evento === 'cliente_activo' || evento === 'consulta_soporte') {
     try {
       const { excluirConversacion } = require('../crm/exclusiones');
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        await excluirConversacion(chatwoot_conversation_id, 'cliente_activo', client);
+        if(evento === 'consulta_soporte') {
+          await client.query("SELECT pg_advisory_xact_lock(hashtextextended('cw-prospecto:'||$1::text,0))",[chatwoot_conversation_id]);
+          await archivarConsultaErronea(client,chatwoot_conversation_id,"Consulta de soporte");
+          await client.query(`INSERT INTO crm_chatwoot_exclusiones(chatwoot_conversation_id,motivo)
+            VALUES($1,'consulta_soporte') ON CONFLICT(chatwoot_conversation_id) DO NOTHING`,[chatwoot_conversation_id]);
+          await client.query(`UPDATE control_ventas SET derivado=FALSE,fecha_derivacion=NULL,
+            vendedor_id=NULL,vendedor_nombre=NULL,fecha_primera_respuesta_vendedor=NULL,
+            fecha_inicio_espera_vendedor=NULL,actualizado_en=NOW() WHERE chatwoot_conversation_id=$1`,[chatwoot_conversation_id]);
+        } else await excluirConversacion(chatwoot_conversation_id, 'cliente_activo', client);
         await client.query('COMMIT');
       } catch(error) {
         await client.query('ROLLBACK').catch(() => {});

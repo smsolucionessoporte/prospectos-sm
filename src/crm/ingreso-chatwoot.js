@@ -97,7 +97,7 @@ async function registrarProspectoChatwoot(dbPool, datos) {
 
 // Una consulta errónea conserva su auditoría en Control. Si el mismo teléfono
 // tiene otra conversación comercial válida, no se elimina su ficha legítima.
-async function archivarConsultaErronea(db,id){
+async function archivarConsultaErronea(db,id,motivo='Consulta errónea'){
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended('cw-prospecto:'||$1::text,0))",[id]);
   const {rows}=await db.query(`SELECT p.id,p.chatwoot_conversation_id FROM prospectos p
     WHERE p.eliminado_en IS NULL AND (p.chatwoot_conversation_id=$1 OR EXISTS(
@@ -119,8 +119,8 @@ async function archivarConsultaErronea(db,id){
       await db.query("UPDATE crm_tareas SET estado='cancelada',actualizada_en=NOW() WHERE prospecto_id=$1 AND estado='pendiente'",[p.id]);
     }
   }
-  await db.query("UPDATE crm_chatwoot_estado SET requiere_respuesta=FALSE WHERE chatwoot_conversation_id=$1",[id]);
+  await db.query("UPDATE crm_chatwoot_estado SET requiere_respuesta=FALSE,responsable_id=NULL WHERE chatwoot_conversation_id=$1",[id]);
   await db.query("UPDATE crm_tareas SET estado='cancelada',actualizada_en=NOW() WHERE chatwoot_conversation_id=$1 AND estado='pendiente'",[id]);
-  await db.query("UPDATE campania_destinatarios SET estado='omitido',detalle='Consulta errónea' WHERE chatwoot_conversation_id=$1 AND estado IN ('pendiente','error')",[id]);
+  await db.query("UPDATE campania_destinatarios SET estado='omitido',detalle=$2 WHERE chatwoot_conversation_id=$1 AND estado IN ('pendiente','error')",[id,motivo]);
 }
 module.exports={registrarProspectoChatwoot,archivarConsultaErronea,telefonoClave,fechaValida};

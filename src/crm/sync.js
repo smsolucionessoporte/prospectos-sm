@@ -116,6 +116,9 @@ async function grabarRevision(row, chat) {
   // de control_ventas: generaría alertas para un agente que ya no la tiene.
   const responsableId = AGENTE_CHATWOOT_ID[chatwootResponsable] ||
     (tieneAsignacionActual ? null : (Number(row.vendedor_id) || null));
+  const etiquetas = (Array.isArray(chat.labels) ? chat.labels : []).map(e=>String(typeof e==='string'?e:e?.title||e?.name||'').toLowerCase());
+  const asignadoManual = etiquetas.includes('asignado-manual');
+  if(asignadoManual) await pool.query("UPDATE control_ventas SET fecha_inicio_espera_vendedor=NULL WHERE chatwoot_conversation_id=$1",[id]);
   const resultado = evaluarConversacion(chat);
   // Si falló la notificación al CRM desde el webhook, la revisión periódica
   // concilia el primer contacto humano y el responsable actual en Control.
@@ -133,7 +136,7 @@ async function grabarRevision(row, chat) {
   const { rows: decisiones } = await pool.query(
     'SELECT descartado_mensaje_id FROM crm_chatwoot_estado WHERE chatwoot_conversation_id=$1', [id]);
   const descartadoId = decisiones[0]?.descartado_mensaje_id;
-  const necesita = requiereAviso(resultado, descartadoId) && !['confirmado', 'perdido'].includes(row.estado_prospecto) &&
+  const necesita = !asignadoManual && requiereAviso(resultado, descartadoId) && !['confirmado', 'perdido'].includes(row.estado_prospecto) &&
     responsableId > 0 && ['open', 'pending', 'snoozed', 'resolved'].includes(estado);
   const registro = await pool.query(`
     INSERT INTO crm_chatwoot_estado
