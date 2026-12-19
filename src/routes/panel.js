@@ -4,6 +4,8 @@ const router = express.Router();
 const { pool } = require("../db");
 const { requireAuth, requireRol, layout } = require("../middleware/auth");
 const { businessMinutesBetween } = require("../salesBusinessTime");
+const { consultaResultados, calcularResultados, renderEmbudo, renderExploracion } = require("../crm/control-resultados");
+const analisisChats = require("../crm/control-mensajes");
 
 const ESTADOS = {
   prospecto: { label: "Prospecto", color: "gray" },
@@ -387,6 +389,8 @@ const ORIGEN_LABEL = {
             })
             .join("");
 
+    const perdidoOk = req.session.panelPerdidoOk === true;
+    delete req.session.panelPerdidoOk;
     res.send(
       layout(
         "Panel de control",
@@ -396,6 +400,8 @@ const ORIGEN_LABEL = {
           <h1 class="page-title">Panel de prospectos</h1>
         </div>
       </div>
+
+      ${perdidoOk ? '<div class="panel-perdido-ok" role="status"><i class="ti ti-circle-check"></i> Prospecto marcado como perdido. El motivo quedó guardado. No se envió ningún mensaje automático al cliente.</div>' : ""}
 
       <div class="filter-bar">
         <form method="GET" action="/panel" class="filter-form">
@@ -573,6 +579,7 @@ const ORIGEN_LABEL = {
         <div class="modal-box">
           <h3><i class="ti ti-x-circle"></i> Marcar como perdido</h3>
           <form method="POST" id="form-perdido">
+            <input type="hidden" name="volver_panel" value="${esc(crearUrlPagina(pagina))}">
             <input type="hidden" name="estado" value="perdido">
             <div class="field">
               <label>Motivo</label>
@@ -1109,30 +1116,6 @@ function renderFlipResultCard({
   `;
 }
 
-// Resultado del bot: el desglose por origen permanece visible, sin girar tarjetas.
-function renderResultCard({ title, value, description, cardClass, breakdown, denominators }) {
-  const origins = [
-    ["📱 Meta", Number(breakdown.meta || 0), Number(denominators.meta || 0)],
-    ["📲 Anuncio en estados", Number(breakdown.estados || 0), Number(denominators.estados || 0)],
-    ["🔎🌐 Google / Web", Number(breakdown.google || 0) + Number(breakdown.web || 0), Number(denominators.google || 0) + Number(denominators.web || 0)],
-    ["❔ Sin identificar", Number(breakdown.otro || 0), Number(denominators.otro || 0)],
-  ];
-  return `
-    <div class="control-stat-card control-breakdown-card ${cardClass}">
-      <div class="control-stat-value">${value}</div>
-      <div class="control-stat-title">${title}</div>
-      <div class="control-stat-desc">${description}</div>
-      <div class="control-breakdown-divider">Por origen · tasa dentro de cada canal</div>
-      ${origins.map(([nombre, cantidad, total]) => `
-        <div class="control-origin-row">
-          <span>${nombre}</span>
-          <strong>${cantidad} · ${formatConversionRate(cantidad, total)}</strong>
-        </div>
-      `).join("")}
-    </div>
-  `;
-}
-
 function renderControlStatCard({
   title,
   value,
@@ -1179,17 +1162,7 @@ function renderControlStatCard({
 
 
 
-// Control: admin + vendedores
-router.get("/control", requireAuth, requireRol("admin", "control"), async (req, res) => {
-    try {
-    // Usuario actual
-    const usuarioControl = req.session.usuario;
-    const esAdminControl =
-      usuarioControl.rol === "admin" ||
-      usuarioControl.rol === "control";
-
-    const esVendedorControl =
-      usuarioControl.rol === "vendedor";
+function filtrosControl(req) {
     const periodo = req.query.periodo || "30";
 
     // Los períodos de Control son días calendario de Argentina.
@@ -1226,6 +1199,42 @@ router.get("/control", requireAuth, requireRol("admin", "control"), async (req, 
 
     const filtro = condiciones.length ? condiciones.join(" AND ") : "TRUE";
 
+    return { periodo, filtro, params };
+}
+
+// Auditoría de conversaciones bajo demanda, solo GET contra Chatwoot.
+router.post("/control/explorar-mensajes", requireAuth, requireRol("admin", "control"), async (req,res) => {
+  try {
+    const { filtro, params } = filtrosControl(req);
+    const { rows } = await pool.query(consultaResultados(filtro), params);
+    const seleccion = rows.filter(r => r.clasificacion !== "consulta_erronea" && !r.confirmado);
+    const id = analisisChats.iniciar(seleccion, req.session.usuario.id);
+    res.json({id});
+  } catch (e) {
+    console.error("[Control] No se pudo iniciar auditoría:", e.code || e.name);
+    res.status(400).json({error: e.message === "Chatwoot no está configurado." || e.message === "Ya hay un análisis en curso. Esperá que termine." ? e.message : "No se pudo iniciar la revisión del período."});
+  }
+});
+router.get("/control/explorar-mensajes/:id", requireAuth, requireRol("admin", "control"), (req,res) => {
+  const resultado = analisisChats.estado(req.params.id, req.session.usuario.id);
+  res.set("Cache-Control","no-store");
+  if (!resultado) return res.status(404).json({error:"Análisis no disponible. Volvé a iniciarlo."});
+  res.json(resultado);
+});
+
+// Control: admin + vendedores
+router.get("/control", requireAuth, requireRol("admin", "control"), async (req, res) => {
+    try {
+    // Usuario actual
+    const usuarioControl = req.session.usuario;
+    const esAdminControl =
+      usuarioControl.rol === "admin" ||
+      usuarioControl.rol === "control";
+
+    const esVendedorControl =
+      usuarioControl.rol === "vendedor";
+    const { periodo, filtro, params } = filtrosControl(req);
+
     // Filtro del usuario en Control
 const paramsControl = [...params];
 
@@ -1236,191 +1245,9 @@ const filtroUsuarioControl = esAdminControl
       return `v.id = $${paramsControl.length}`;
     })();
 
-    const resumen = await pool.query(
-      `
-      WITH base_pre AS (
-        SELECT
-          cv.*,
-          EXISTS (
-            SELECT 1
-            FROM crm_prospectos_comerciales p
-            WHERE p.chatwoot_conversation_id = cv.chatwoot_conversation_id
-              AND (
-                p.demo_fecha IS NOT NULL
-                OR p.estado IN ('demo_coordinada', 'demo_realizada')
-                OR EXISTS (
-                  SELECT 1
-                  FROM historial_estados h
-                  WHERE h.prospecto_id = p.id
-                    AND h.estado_nuevo IN ('demo_coordinada', 'demo_realizada')
-                )
-              )
-          ) AS llego_demo,
-          EXISTS (
-            SELECT 1
-            FROM crm_prospectos_comerciales p
-            WHERE p.chatwoot_conversation_id = cv.chatwoot_conversation_id
-              AND (
-                p.estado = 'confirmado'
-                OR EXISTS (
-                  SELECT 1
-                  FROM historial_estados h
-                  WHERE h.prospecto_id = p.id
-                    AND h.estado_nuevo = 'confirmado'
-                )
-              )
-          ) AS confirmado
-        FROM crm_control_ventas_comercial cv
-        WHERE ${filtro}
-      ),
-      base AS (
-        SELECT
-          base_pre.*,
-          (
-            COALESCE(base_pre.derivado, false) = true
-            OR base_pre.llego_demo = true
-            OR base_pre.confirmado = true
-          ) AS derivado_efectivo
-        FROM base_pre
-      )
-      SELECT
-        COUNT(*)::int AS entraron,
-        COUNT(*) FILTER (WHERE cv.origen = 'meta')::int AS meta,
-        COUNT(*) FILTER (WHERE cv.origen = 'estados')::int AS estados,
-        COUNT(*) FILTER (WHERE cv.origen = 'google')::int AS google,
-        COUNT(*) FILTER (WHERE cv.origen = 'web')::int AS web,
-        COUNT(*) FILTER (WHERE COALESCE(cv.origen, 'otro') = 'otro')::int AS sin_identificar,
-        COUNT(*) FILTER (WHERE cv.respondio_cliente = false)::int AS no_respondieron,
-        COUNT(*) FILTER (WHERE cv.clasificacion = 'consulta_erronea')::int AS consultas_erroneas,
-        COUNT(*) FILTER (
-          WHERE cv.respondio_cliente = true
-            AND cv.derivado_efectivo = false
-            AND COALESCE(cv.clasificacion, '') <> 'consulta_erronea'
-        )::int AS no_avanzaron,        
-        COUNT(*) FILTER (WHERE cv.derivado_efectivo = true)::int AS derivados,
-        COUNT(*) FILTER (WHERE cv.llego_demo = true)::int AS llegaron_demo,
-        COUNT(*) FILTER (WHERE cv.llego_demo = true AND cv.origen = 'meta')::int AS llegaron_demo_meta,
-        COUNT(*) FILTER (WHERE cv.llego_demo = true AND cv.origen = 'google')::int AS llegaron_demo_google,
-        COUNT(*) FILTER (WHERE cv.llego_demo = true AND cv.origen = 'web')::int AS llegaron_demo_web,
-        COUNT(*) FILTER (WHERE cv.llego_demo = true AND COALESCE(cv.origen, 'otro') = 'otro')::int AS llegaron_demo_otro,
-        COUNT(*) FILTER (WHERE cv.confirmado = true)::int AS confirmados,
-        COUNT(*) FILTER (WHERE cv.confirmado = true AND cv.origen = 'meta')::int AS confirmados_meta,
-        COUNT(*) FILTER (WHERE cv.confirmado = true AND cv.origen = 'google')::int AS confirmados_google,
-        COUNT(*) FILTER (WHERE cv.confirmado = true AND cv.origen = 'web')::int AS confirmados_web,
-        COUNT(*) FILTER (WHERE cv.confirmado = true AND COALESCE(cv.origen, 'otro') = 'otro')::int AS confirmados_otro,
-        -- Desglose por origen: no respondieron
-        COUNT(*) FILTER (
-          WHERE cv.respondio_cliente = false
-            AND cv.origen = 'meta'
-        )::int AS no_respondieron_meta,
-        COUNT(*) FILTER (
-          WHERE cv.respondio_cliente = false
-            AND cv.origen = 'estados'
-        )::int AS no_respondieron_estados,
-
-        COUNT(*) FILTER (
-          WHERE cv.respondio_cliente = false
-            AND cv.origen = 'google'
-        )::int AS no_respondieron_google,
-
-        COUNT(*) FILTER (
-          WHERE cv.respondio_cliente = false
-            AND cv.origen = 'web'
-        )::int AS no_respondieron_web,
-
-        COUNT(*) FILTER (
-          WHERE cv.respondio_cliente = false
-            AND COALESCE(cv.origen, 'otro') = 'otro'
-        )::int AS no_respondieron_otro,
-
-        -- Desglose por origen: consultas erróneas
-        COUNT(*) FILTER (
-          WHERE cv.clasificacion = 'consulta_erronea'
-            AND cv.origen = 'meta'
-        )::int AS consultas_erroneas_meta,
-        COUNT(*) FILTER (
-          WHERE cv.clasificacion = 'consulta_erronea'
-            AND cv.origen = 'estados'
-        )::int AS consultas_erroneas_estados,
-
-        COUNT(*) FILTER (
-          WHERE cv.clasificacion = 'consulta_erronea'
-            AND cv.origen = 'google'
-        )::int AS consultas_erroneas_google,
-
-        COUNT(*) FILTER (
-          WHERE cv.clasificacion = 'consulta_erronea'
-            AND cv.origen = 'web'
-        )::int AS consultas_erroneas_web,
-
-        COUNT(*) FILTER (
-          WHERE cv.clasificacion = 'consulta_erronea'
-            AND COALESCE(cv.origen, 'otro') = 'otro'
-        )::int AS consultas_erroneas_otro,
-
-        -- Desglose por origen: no avanzaron
-        COUNT(*) FILTER (
-          WHERE cv.respondio_cliente = true
-            AND cv.derivado_efectivo = false
-            AND COALESCE(cv.clasificacion, '') <> 'consulta_erronea'
-            AND cv.origen = 'meta'
-        )::int AS no_avanzaron_meta,
-        COUNT(*) FILTER (
-          WHERE cv.respondio_cliente = true
-            AND cv.derivado_efectivo = false
-            AND COALESCE(cv.clasificacion, '') <> 'consulta_erronea'
-            AND cv.origen = 'estados'
-        )::int AS no_avanzaron_estados,
-
-        COUNT(*) FILTER (
-          WHERE cv.respondio_cliente = true
-            AND cv.derivado_efectivo = false
-            AND COALESCE(cv.clasificacion, '') <> 'consulta_erronea'
-            AND cv.origen = 'google'
-        )::int AS no_avanzaron_google,
-
-        COUNT(*) FILTER (
-          WHERE cv.respondio_cliente = true
-            AND cv.derivado_efectivo = false
-            AND COALESCE(cv.clasificacion, '') <> 'consulta_erronea'
-            AND cv.origen = 'web'
-        )::int AS no_avanzaron_web,
-
-        COUNT(*) FILTER (
-          WHERE cv.respondio_cliente = true
-            AND cv.derivado_efectivo = false
-            AND COALESCE(cv.clasificacion, '') <> 'consulta_erronea'
-            AND COALESCE(cv.origen, 'otro') = 'otro'
-        )::int AS no_avanzaron_otro,
-
-        -- Desglose por origen: derivados
-        COUNT(*) FILTER (
-          WHERE cv.derivado_efectivo = true
-            AND cv.origen = 'meta'
-        )::int AS derivados_meta,
-        COUNT(*) FILTER (
-          WHERE cv.derivado_efectivo = true
-            AND cv.origen = 'estados'
-        )::int AS derivados_estados,
-
-        COUNT(*) FILTER (
-          WHERE cv.derivado_efectivo = true
-            AND cv.origen = 'google'
-        )::int AS derivados_google,
-
-        COUNT(*) FILTER (
-          WHERE cv.derivado_efectivo = true
-            AND cv.origen = 'web'
-        )::int AS derivados_web,
-
-        COUNT(*) FILTER (
-          WHERE cv.derivado_efectivo = true
-            AND COALESCE(cv.origen, 'otro') = 'otro'
-        )::int AS derivados_otro
-      FROM base cv
-      `,
-      params,
-    );
+    const controlRows = await pool.query(consultaResultados(filtro), params);
+    const resultados = calcularResultados(controlRows.rows);
+    const stats = resultados.stats;
 
     // Pérdidas actuales, clasificadas por motivo y origen de ingreso.
     // Una conversación aporta como máximo un prospecto, para no duplicar recuentos.
@@ -1466,13 +1293,6 @@ const filtroUsuarioControl = esAdminControl
       google: perdidasPorMotivo.reduce((a, r) => a + r.google, 0),
       web: perdidasPorMotivo.reduce((a, r) => a + r.web, 0),
       otro: perdidasPorMotivo.reduce((a, r) => a + r.otro, 0),
-    };
-
-    const stats = resumen.rows[0] || {
-      entraron: 0, meta: 0, google: 0, web: 0, estados: 0, sin_identificar: 0, no_respondieron: 0,
-      consultas_erroneas: 0, no_avanzaron: 0, derivados: 0, llegaron_demo: 0, confirmados: 0,
-      llegaron_demo_meta: 0, llegaron_demo_google: 0, llegaron_demo_web: 0, llegaron_demo_otro: 0,
-      confirmados_meta: 0, confirmados_google: 0, confirmados_web: 0, confirmados_otro: 0,
     };
 
 // Gestión comercial: cada derivación se ubica en una ÚNICA etapa ACTUAL.
@@ -1788,8 +1608,8 @@ const alertasCandidatas = await pool.query(`
           <button name="periodo" value="30" class="btn ${periodo === "30" ? "btn-primary" : "btn-secondary"}">30 días</button>
         </div>
         <div class="control-period-dates">
-          <label>Desde<input type="date" name="desde" value="${req.query.desde || ""}"></label>
-          <label>Hasta<input type="date" name="hasta" value="${req.query.hasta || ""}"></label>
+          <label>Desde<input type="date" name="desde" value="${esc(req.query.desde || "")}"></label>
+          <label>Hasta<input type="date" name="hasta" value="${esc(req.query.hasta || "")}"></label>
           <button type="submit" name="periodo" value="personalizado" class="btn btn-secondary">Aplicar fechas</button>
         </div>
       </form>
@@ -1813,46 +1633,34 @@ ${esAdminControl ? `
   <section class="control-flow-section" aria-labelledby="bot-titulo">
     <div class="control-phase-header">
       <div class="control-phase-number">02</div>
-      <div><h2 id="bot-titulo">Resultado del bot</h2>
-        <p>Desde el primer mensaje hasta la derivación. Acá termina la etapa automática.</p></div>
+      <div><h2 id="bot-titulo">Embudo de conversión</h2>
+        <p>Desde el ingreso hasta la confirmación comercial. Todas las barras comparadas con los ingresos.</p></div>
     </div>
-    <div class="control-stats-grid control-results-grid">
-      ${renderResultCard({
-        title:'No respondieron',value:stats.no_respondieron,
-        description:`${porcentaje(stats.no_respondieron,stats.entraron)}% del total · Sin respuesta al primer mensaje`,
-        cardClass:'stat-no-response',
-        breakdown:{meta:stats.no_respondieron_meta,estados:stats.no_respondieron_estados,google:stats.no_respondieron_google,web:stats.no_respondieron_web,otro:stats.no_respondieron_otro},
-        denominators:{meta:stats.meta,estados:stats.estados,google:stats.google,web:stats.web,otro:stats.sin_identificar},
-      })}
-      ${renderResultCard({
-        title:'Consultas erróneas',value:stats.consultas_erroneas,
-        description:`${porcentaje(stats.consultas_erroneas,stats.entraron)}% del total · Consultas ajenas a ventas`,
-        cardClass:'stat-error',
-        breakdown:{meta:stats.consultas_erroneas_meta,estados:stats.consultas_erroneas_estados,google:stats.consultas_erroneas_google,web:stats.consultas_erroneas_web,otro:stats.consultas_erroneas_otro},
-        denominators:{meta:stats.meta,estados:stats.estados,google:stats.google,web:stats.web,otro:stats.sin_identificar},
-      })}
-      ${renderResultCard({
-        title:'No avanzaron',value:stats.no_avanzaron,
-        description:`${porcentaje(stats.no_avanzaron,stats.entraron)}% del total · Respondieron, sin derivación`,
-        cardClass:'stat-no-advance',
-        breakdown:{meta:stats.no_avanzaron_meta,estados:stats.no_avanzaron_estados,google:stats.no_avanzaron_google,web:stats.no_avanzaron_web,otro:stats.no_avanzaron_otro},
-        denominators:{meta:stats.meta,estados:stats.estados,google:stats.google,web:stats.web,otro:stats.sin_identificar},
-      })}
-      ${renderResultCard({
-        title:'Derivados',value:stats.derivados,
-        description:`${porcentaje(stats.derivados,stats.entraron)}% del total · Pasaron a atención humana`,
-        cardClass:'stat-derived control-stat-highlight',
-        breakdown:{meta:stats.derivados_meta,estados:stats.derivados_estados,google:stats.derivados_google,web:stats.derivados_web,otro:stats.derivados_otro},
-        denominators:{meta:stats.meta,estados:stats.estados,google:stats.google,web:stats.web,otro:stats.sin_identificar},
-      })}
+    ${renderEmbudo(resultados)}
+  </section>
+
+  <section class="control-flow-section" aria-labelledby="exploracion-titulo">
+    <div class="control-phase-header">
+      <div><h2 id="exploracion-titulo">Exploración de motivos de no conversión</h2>
+        <p>Diagnóstico del período seleccionado, con señales del embudo y motivos registrados.</p></div>
     </div>
+    ${renderExploracion(resultados,perdidasPorMotivo)}
+    <div class="funnel-card funnel-chat-review">
+      <h3>Análisis de conversaciones de Chatwoot</h3>
+      <p>Detecta señales en los mensajes de hasta 300 contactos sin confirmación (los ingresos más recientes del período, sin consultas erróneas). Solo lectura; no guarda textos ni envía mensajes. Los audios sin transcripción no se interpretan.</p>
+      <button id="control-analizar-chats" type="button" class="btn btn-secondary"><i class="ti ti-message-search"></i> Analizar conversaciones</button>
+      <p id="control-analisis-status" role="status" aria-live="polite"></p>
+      <div id="control-analisis-results"></div>
+      <p class="funnel-note">Señales por coincidencias de texto, no conclusiones definitivas. Un mismo contacto puede aparecer en varios motivos. La revisión puede tardar algunos minutos.</p>
+    </div>
+    <script src="/js/control-mensajes.js" defer></script>
   </section>
 
   <section class="control-flow-section" aria-labelledby="gestion-titulo">
     <div class="control-phase-header">
       <div class="control-phase-number">03</div>
       <div><h2 id="gestion-titulo">Gestiones comerciales</h2>
-        <p>Situación actual de los derivados del período. Cada prospecto se cuenta una sola vez.</p></div>
+        <p>Situación actual de los derivados que permanecen en el circuito comercial. No incluye fichas archivadas como clientes activos. Cada conversación se cuenta una sola vez.</p></div>
       <div class="control-phase-total">${totalGestion} derivados evaluados</div>
     </div>
     <div class="control-stats-grid control-management-grid">

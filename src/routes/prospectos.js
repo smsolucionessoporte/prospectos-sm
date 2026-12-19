@@ -3432,6 +3432,17 @@ if (chatwootConversationId) {
     // ---------------------------------------------------------
 
     if (estado === "perdido") {
+      // El cierre desde el listado vuelve al mismo filtro/página. Solo se admite
+      // una ruta local del panel, jamás un destino externo suministrado por el cliente.
+      if (typeof req.body.volver_panel === "string" && req.body.volver_panel.length <= 4096) {
+        try {
+          const destino = new URL(req.body.volver_panel, "http://panel.local");
+          if (destino.origin === "http://panel.local" && destino.pathname === "/panel") {
+            req.session.panelPerdidoOk = true;
+            return res.redirect(303, "/panel" + destino.search);
+          }
+        } catch (_) { /* si no es un destino válido, conservar el flujo de la ficha */ }
+      }
       guardarResultadoAccion(
         req,
         "Prospecto marcado como perdido",

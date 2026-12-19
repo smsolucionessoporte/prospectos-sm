@@ -1107,3 +1107,30 @@ textarea { resize: vertical; min-height: 72px; }
  .crm-panel-title { align-items:flex-start; }
  .crm-panel-title-actions .btn { white-space:nowrap; }
 }
+
+/* Embudo de resultados y diagnóstico comercial */
+.funnel-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:18px;margin:0 0 12px;color:#1f2937}
+.funnel-row{padding:13px 0;border-bottom:1px solid #eef2f6}
+.funnel-row:first-child{padding-top:0}.funnel-row:last-of-type{border-bottom:0}
+.funnel-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px;flex-wrap:wrap}
+.funnel-heading strong{font-size:14px}.funnel-heading span{font-variant-numeric:tabular-nums;white-space:nowrap}
+.funnel-heading span b{font-size:21px}.funnel-heading small{color:#64748b;font-size:12px;font-weight:600}
+.funnel-track{height:12px;border-radius:7px;background:#edf1f5;overflow:hidden}
+.funnel-fill{height:100%;background:#2563eb;border-radius:7px;max-width:100%}
+.funnel-fill-0{background:#35618b}.funnel-fill-1{background:#3b82f6}.funnel-fill-2{background:#2563eb}.funnel-fill-3{background:#7c3aed}.funnel-fill-4{background:#5b21b6}.funnel-fill-5{background:#15965b}
+.funnel-subs{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px}
+.funnel-detail,.funnel-origin{font-size:12px;color:#475569;min-width:0}
+.funnel-detail summary,.funnel-origin summary{cursor:pointer;line-height:1.65}
+.funnel-detail summary b{color:#1e293b;margin-left:4px}
+.funnel-ids{display:flex;flex-wrap:wrap;gap:6px 10px;padding:7px 0;max-height:180px;overflow:auto}
+.funnel-ids a{color:#2563eb;text-decoration:underline}
+.funnel-origin{margin-top:6px}.funnel-origin-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 24px;padding:6px 0}
+.funnel-origin-grid span{display:flex;justify-content:space-between;gap:10px}
+.funnel-note{font-size:12px;color:#64748b;line-height:1.55;margin:12px 0 0}
+.funnel-insight{background:#f1f5f9;border-left:3px solid #2563eb;border-radius:6px;padding:12px;line-height:1.55;font-size:14px}
+.funnel-analysis-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:12px}
+.funnel-analysis-item{border:1px solid #e2e8f0;border-radius:8px;padding:12px;min-width:0}
+.funnel-analysis-item p,.funnel-chat-review p{font-size:13px;line-height:1.5;color:#475569;margin:8px 0}
+.funnel-warning{background:#d97706}.funnel-chat-review h3{margin-top:0;font-size:15px}
+.panel-perdido-ok{margin:0 0 14px;padding:12px 16px;background:#ecfdf3;border:1px solid #a7dfbf;border-radius:8px;color:#17633b;font-weight:600}
+@media(max-width:640px){.funnel-card{padding:12px}.funnel-analysis-grid,.funnel-origin-grid{grid-template-columns:1fr}.funnel-heading{gap:5px}.funnel-subs{display:block}}
