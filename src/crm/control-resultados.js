@@ -110,10 +110,11 @@ function detalle(label, rows, base, all = null) {
   return `<details class="funnel-detail"><summary>${esc(label)} <b>${rows.length} · ${tasa(rows.length,base)}</b></summary><div class="funnel-ids">${rows.length ? rows.map(linkChat).join(' ') : 'Sin registros'}</div>${all ? desglose(rows,all) : ''}</details>`;
 }
 function desglose(rows, all) {
-  return `<details class="funnel-origin"><summary>Ver por origen</summary><div class="funnel-origin-grid">${ORIGENES.map(([key,label])=>{
+  const lines=ORIGENES.map(([key,label])=>{
     const n=rows.filter(r=>origen(r.origen)===key).length,d=all.filter(r=>origen(r.origen)===key).length;
-    return `<span>${label}<b>${n} · ${tasa(n,d)}</b></span>`;
-  }).join('')}</div><small>Porcentaje sobre los ingresos de cada canal.</small></details>`;
+    return `${label}: ${n} · ${tasa(n,d)}`;
+  });
+  return `<button type="button" class="funnel-origin-tip" title="${esc(lines.join('&#10;')).replace(/&amp;#10;/g,'&#10;')}" aria-label="${esc('Porcentaje sobre ingresos de cada canal. '+lines.join('; '))}">ⓘ<span class="funnel-tooltip" aria-hidden="true"><strong>Por origen</strong>${lines.map(x=>`<span>${esc(x)}</span>`).join('')}<small>Sobre ingresos de cada canal</small></span></button>`;
 }
 function renderEmbudo({listas:l}) {
   const all=l.ingresos, total=all.length;
@@ -127,7 +128,7 @@ function renderEmbudo({listas:l}) {
   ];
   return `<div class="funnel-card">${etapas.map(([label,key,_,subs],i)=>{
     const rows=l[key],n=rows.length;
-    return `<div class="funnel-row"><div class="funnel-heading"><strong>${label}</strong><span><b>${n}</b> <small>(${tasa(n,total)})</small></span></div><div class="funnel-track" role="img" aria-label="${tasa(n,total)} del ingreso"><div class="funnel-fill funnel-fill-${i}" style="width:${pct(n,total)}%"></div></div><div class="funnel-subs">${subs.map(([name,k,d])=>detalle(name,l[k],d,all)).join('')}</div>${desglose(rows,all)}</div>`;
+    return `<div class="funnel-row"><div class="funnel-heading"><strong>${label}</strong><span><b>${n}</b> <small>(${tasa(n,total)})</small>${desglose(rows,all)}</span></div><div class="funnel-track" role="img" aria-label="${tasa(n,total)} del ingreso"><div class="funnel-fill funnel-fill-${i}" style="width:${pct(n,total)}%"></div></div>${subs.length ? `<details class="funnel-stage-details"><summary>Ver detalle</summary><div class="funnel-subs">${subs.map(([name,k,d])=>detalle(name,l[k],d,all)).join('')}</div></details>` : ''}</div>`;
   }).join('')}<p class="funnel-note">Cada barra usa como base todos los ingresos del período. Se cuenta una conversación por etapa. Los pasos se recuperan del historial; ante datos faltantes no se inventan pasos (por ejemplo, una venta directa). ${l.derivadasSinRespuestaRegistrada.length ? l.derivadasSinRespuestaRegistrada.length+' derivaciones no tienen registrado el segundo mensaje.' : ''} Las ventas confirmadas archivadas como cliente activo se recuperan si tienen confirmación registrada desde el ingreso.</p></div>`;
 }
 function renderExploracion({listas:l}, perdidas=[]) {
@@ -144,6 +145,6 @@ function renderExploracion({listas:l}, perdidas=[]) {
   ];
   const mayor=items.filter(x=>x[0]!=='Consultas ajenas a ventas' && x[0]!=='Seguimiento sin conclusión, sin demo').sort((a,b)=>b[1].length-a[1].length)[0];
   const top=perdidas[0];
-  return `<div class="funnel-card"><p class="funnel-insight">${n ? (mayor[1].length ? 'El mayor grupo pendiente o de interrupción observado es <strong>'+esc(mayor[0])+'</strong> ('+mayor[1].length+' contactos). '+esc(mayor[3]) : 'No se observan interrupciones registradas en estas etapas.') : 'No hay ingresos en este período.'} ${top ? 'Entre los cierres negativos registrados, el motivo más frecuente es <strong>'+esc(top.motivo)+'</strong> ('+Number(top.total)+').' : ''}</p><div class="funnel-analysis-grid">${items.map(([label,rows,base,action])=>`<div class="funnel-analysis-item"><div class="funnel-heading"><strong>${label}</strong><b>${rows.length} · ${tasa(rows.length,base)}</b></div><div class="funnel-track"><div class="funnel-fill funnel-warning" style="width:${pct(rows.length,base)}%"></div></div><p>${action}</p>${detalle('Ver conversaciones',rows,base)}</div>`).join('')}</div><p class="funnel-note">Señales de posible no conversión, no causas demostradas. Pueden solaparse. Silencio comercial: cierre explícito por falta de respuesta con atención registrada, o último mensaje humano posterior al del contacto, sin contestación durante al menos 24 h corridas y sincronización de las últimas 24 h. Pendientes y ausencia de datos no son pérdidas definitivas.</p></div>`;
+  return `<div class="funnel-card"><p class="funnel-insight">${n ? (mayor[1].length ? 'El mayor grupo pendiente o de interrupción observado es <strong>'+esc(mayor[0])+'</strong> ('+mayor[1].length+' contactos). '+esc(mayor[3]) : 'No se observan interrupciones registradas en estas etapas.') : 'No hay ingresos en este período.'} ${top ? 'Entre los cierres negativos registrados, el motivo más frecuente es <strong>'+esc(top.motivo)+'</strong> ('+Number(top.total)+').' : ''}</p><div class="funnel-analysis-grid">${items.map(([label,rows,base,action])=>`<div class="funnel-analysis-item"><div class="funnel-heading"><strong>${label}</strong><b>${rows.length} · ${tasa(rows.length,base)}</b></div><div class="funnel-track"><div class="funnel-fill funnel-warning" style="width:${pct(rows.length,base)}%"></div></div><details class="funnel-stage-details"><summary>Ver detalle</summary><p>${action}</p>${detalle('Ver conversaciones',rows,base,l.ingresos)}</details></div>`).join('')}</div><p class="funnel-note">Señales de posible no conversión, no causas demostradas. Pueden solaparse. Silencio comercial: cierre explícito por falta de respuesta con atención registrada, o último mensaje humano posterior al del contacto, sin contestación durante al menos 24 h corridas y sincronización de las últimas 24 h. Pendientes y ausencia de datos no son pérdidas definitivas.</p></div>`;
 }
 module.exports={consultaResultados,calcularResultados,renderEmbudo,renderExploracion};

@@ -1134,3 +1134,29 @@ textarea { resize: vertical; min-height: 72px; }
 .funnel-warning{background:#d97706}.funnel-chat-review h3{margin-top:0;font-size:15px}
 .panel-perdido-ok{margin:0 0 14px;padding:12px 16px;background:#ecfdf3;border:1px solid #a7dfbf;border-radius:8px;color:#17633b;font-weight:600}
 @media(max-width:640px){.funnel-card{padding:12px}.funnel-analysis-grid,.funnel-origin-grid{grid-template-columns:1fr}.funnel-heading{gap:5px}.funnel-subs{display:block}}
+
+/* Resultados: dos vistas compactas, detalle bajo demanda */
+.result-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.result-panel[hidden]{display:none!important}
+.result-panel .control-flow-section{padding:12px;margin-bottom:12px}
+.result-panel .control-phase-header{margin-bottom:10px}
+.result-panel .control-phase-header p{display:none}
+.result-panel #origen-titulo{font-size:16px}
+.result-panel .control-stats-grid-four{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.result-panel .control-stat-card{min-height:0;padding:10px}
+.result-panel .control-stat-desc{font-size:11px;line-height:1.25}
+.result-panel .funnel-card{padding:12px;margin-bottom:8px}
+.result-panel .funnel-row{padding:6px 0}
+.result-panel .funnel-heading{margin-bottom:4px}
+.result-panel .funnel-heading span b{font-size:17px}
+.result-panel .funnel-track{height:7px}
+.funnel-stage-details{font-size:12px;color:#475569;margin-top:3px}
+.funnel-stage-details summary{cursor:pointer}
+.funnel-origin-tip{position:relative;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:#64748b;font-size:15px;cursor:help;padding:0 5px;vertical-align:middle}
+.funnel-tooltip{display:none;position:absolute;right:0;top:100%;z-index:30;background:#fff;color:#1e293b;border:1px solid #cbd5e1;box-shadow:0 4px 12px #0002;border-radius:8px;padding:10px;text-align:left;min-width:205px;font-size:12px;white-space:normal}
+.funnel-tooltip span,.funnel-tooltip small,.funnel-tooltip strong{display:block;margin:3px 0}
+.funnel-origin-tip:hover .funnel-tooltip,.funnel-origin-tip:focus .funnel-tooltip{display:block}
+.result-panel .funnel-analysis-grid{gap:8px;margin-top:8px}
+.result-panel .funnel-analysis-item{padding:8px}
+.result-panel .funnel-insight{font-size:13px;padding:8px;margin:0}
+@media(max-width:760px){.result-panel .control-stats-grid-four{grid-template-columns:repeat(2,minmax(0,1fr))}}
