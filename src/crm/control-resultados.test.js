@@ -42,3 +42,20 @@ test('revisión de mensajes distingue preguntas de precio de objeciones y detect
  assert.ok(!analizarMensajes(msgs.slice(0,2),now).includes('precio'));
  assert.ok(analizarMensajes(msgs.slice(0,2),now).includes('bienvenida'));
 });
+
+test('las métricas del embudo y las recomendaciones están visibles sin abrir un detalle',()=>{
+ const r=calcularResultados([{...base,chatwoot_conversation_id:1,clasificacion:'consulta_erronea'}]);
+ const funnel=renderEmbudo(r), exploration=renderExploracion(r);
+ assert.doesNotMatch(funnel,/<details class="funnel-stage-details"/);
+ assert.match(funnel,/<summary>Consultas erróneas <b>1 · 100,0%/);
+ assert.doesNotMatch(exploration,/<details class="funnel-stage-details"/);
+ assert.match(exploration,/Ajustar segmentación/);
+ assert.match(funnel,/<details class="funnel-detail"/); // IDs siguen desplegables
+});
+test('Resumen contiene la exploración; Gestiones comerciales conserva seguimiento',()=>{
+ const panel=require('node:fs').readFileSync(require('node:path').join(__dirname,'../routes/panel.js'),'utf8');
+ assert.match(panel,/aria-controls="result-analisis">Gestiones comerciales/);
+ assert.ok(panel.indexOf('id="result-resumen"')<panel.indexOf('aria-labelledby="exploracion-titulo"'));
+ assert.ok(panel.indexOf('aria-labelledby="exploracion-titulo"')<panel.indexOf('id="result-analisis" class="result-panel" hidden'));
+ assert.ok(panel.indexOf('id="result-analisis" class="result-panel" hidden')<panel.indexOf('aria-labelledby="gestion-titulo"'));
+});

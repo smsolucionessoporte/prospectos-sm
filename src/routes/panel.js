@@ -1617,7 +1617,7 @@ const alertasCandidatas = await pool.query(`
 ${esAdminControl ? `
   <div class="result-tabs" role="group" aria-label="Vista de resultados">
     <button type="button" class="btn btn-primary" data-result-tab="resumen" aria-pressed="true" aria-controls="result-resumen">Resumen</button>
-    <button type="button" class="btn btn-secondary" data-result-tab="analisis" aria-pressed="false" aria-controls="result-analisis">Análisis y seguimiento</button>
+    <button type="button" class="btn btn-secondary" data-result-tab="analisis" aria-pressed="false" aria-controls="result-analisis">Gestiones comerciales</button>
   </div>
   <script src="/js/resultados-tabs.js" defer></script>
   <div id="result-resumen" class="result-panel">
@@ -1645,8 +1645,6 @@ ${esAdminControl ? `
     ${renderEmbudo(resultados)}
   </section>
 
-  </div>
-  <div id="result-analisis" class="result-panel">
   <section class="control-flow-section" aria-labelledby="exploracion-titulo">
     <div class="control-phase-header">
       <div><h2 id="exploracion-titulo">Exploración de motivos de no conversión</h2>
@@ -1664,6 +1662,8 @@ ${esAdminControl ? `
     <script src="/js/control-mensajes.js" defer></script>
   </section>
 
+  </div>
+  <div id="result-analisis" class="result-panel" hidden>
   <section class="control-flow-section" aria-labelledby="gestion-titulo">
     <div class="control-phase-header">
       <div class="control-phase-number">03</div>
