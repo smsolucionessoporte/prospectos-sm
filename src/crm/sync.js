@@ -117,8 +117,12 @@ async function grabarRevision(row, chat) {
   const responsableId = AGENTE_CHATWOOT_ID[chatwootResponsable] ||
     (tieneAsignacionActual ? null : (Number(row.vendedor_id) || null));
   const etiquetas = (Array.isArray(chat.labels) ? chat.labels : []).map(e=>String(typeof e==='string'?e:e?.title||e?.name||'').toLowerCase());
-  const asignadoManual = etiquetas.includes('asignado-manual');
-  if(asignadoManual) await pool.query("UPDATE control_ventas SET fecha_inicio_espera_vendedor=NULL WHERE chatwoot_conversation_id=$1",[id]);
+  const asignadoManual = etiquetas.includes('asignado-manual') || row.asignado_manual === true;
+  if(asignadoManual) {
+    await require("./asignado-manual").marcarAsignadoManual(pool,id);
+    await excluirDeAgenda(id);
+    return false;
+  }
   const resultado = evaluarConversacion(chat);
   // Si falló la notificación al CRM desde el webhook, la revisión periódica
   // concilia el primer contacto humano y el responsable actual en Control.
@@ -191,7 +195,7 @@ async function sincronizarCRM({ usuarioId = null, limite = MAX_POR_RONDA } = {})
     const filtro = usuarioId ? ' AND (cv.vendedor_id=$3 OR s.responsable_id=$3)' : '';
     if (usuarioId) params.push(usuarioId);
     const candidatos = await pool.query(`
-      SELECT cv.chatwoot_conversation_id, cv.vendedor_id, cv.respondio_cliente,
+      SELECT cv.chatwoot_conversation_id, cv.vendedor_id, cv.respondio_cliente, cv.asignado_manual,
              p.id AS prospecto_id, p.contacto, p.nombre_negocio, p.estado AS estado_prospecto
       FROM control_ventas cv
       LEFT JOIN LATERAL (
@@ -208,7 +212,7 @@ async function sincronizarCRM({ usuarioId = null, limite = MAX_POR_RONDA } = {})
       ) AND NOT EXISTS (
         SELECT 1 FROM crm_chatwoot_inexistentes ci
         WHERE ci.chatwoot_conversation_id=cv.chatwoot_conversation_id
-      ) AND (cv.derivado=TRUE OR (cv.vendedor_id IS NOT NULL AND cv.fecha_ingreso >= NOW()-interval '14 days'))
+      ) AND NOT cv.asignado_manual AND (cv.derivado=TRUE OR (cv.vendedor_id IS NOT NULL AND cv.fecha_ingreso >= NOW()-interval '14 days'))
         AND (cv.vendedor_id IS NOT NULL OR s.responsable_id IS NOT NULL)
         AND (COALESCE(cv.fecha_derivacion,cv.fecha_ingreso) >= NOW()-($1::int * interval '1 day')
              OR cv.actualizado_en >= NOW()-interval '14 days')

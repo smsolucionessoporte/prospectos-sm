@@ -151,6 +151,9 @@ ALTER TABLE control_ventas
 ALTER TABLE control_ventas
   ADD COLUMN IF NOT EXISTS fecha_inicio_espera_vendedor TIMESTAMPTZ;
 
+-- Exclusión manual explícita: conservar el historial y el vendedor, no el SLA.
+ALTER TABLE control_ventas ADD COLUMN IF NOT EXISTS asignado_manual BOOLEAN NOT NULL DEFAULT FALSE;
+
 -- Backfill idempotente para pendientes históricos. actualizado_en refleja la última
 -- sincronización/asignación disponible y evita heredar horas del responsable anterior.
 UPDATE control_ventas
@@ -159,7 +162,7 @@ SET fecha_inicio_espera_vendedor = GREATEST(
       COALESCE(actualizado_en, fecha_derivacion)
     )
 WHERE fecha_inicio_espera_vendedor IS NULL
-  AND derivado = TRUE
+  AND derivado = TRUE AND NOT asignado_manual
   AND fecha_derivacion IS NOT NULL
   AND fecha_primera_respuesta_vendedor IS NULL;
 

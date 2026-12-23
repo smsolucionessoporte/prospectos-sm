@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {calcularResultados,renderEmbudo,renderExploracion,consultaResultados}=require('./control-resultados');
+const {calcularResultados,renderEmbudo,renderResultadosGestiones,renderExploracion,consultaResultados}=require('./control-resultados');
 const {analizarMensajes}=require('./control-mensajes');
 const base={origen:'meta',respondio_cliente:true,derivado:false,clasificacion:null};
 const now=Date.parse('2026-12-18T18:00:00Z');
@@ -25,7 +25,7 @@ test('embudo, no respuesta y exclusión de consultas erróneas',()=>{
  assert.equal(l.sinAtender.length,1);assert.equal(l.silencioComercial.length,1);assert.equal(l.seguimientoIncierto.length,1);
  assert.equal(l.coordinadas.length,2);assert.equal(l.realizadas.length,1);assert.equal(l.confirmadas.length,2);assert.equal(l.confirmadasDemo.length,1);
  assert.equal(l.confirmadasSinDemo.length,1);
- assert.match(renderEmbudo(r),/Em?viaron|Enviaron un segundo mensaje/);
+ assert.match(renderEmbudo(r),/Respondieron, sin derivación/);
  assert.match(renderEmbudo(r),/55|66,7%/);
  assert.match(renderExploracion(r,[{motivo:'<script>',total:1}]),/&lt;script&gt;/);
 });
@@ -47,7 +47,7 @@ test('las métricas del embudo y las recomendaciones están visibles sin abrir u
  const r=calcularResultados([{...base,chatwoot_conversation_id:1,clasificacion:'consulta_erronea'}]);
  const funnel=renderEmbudo(r), exploration=renderExploracion(r);
  assert.doesNotMatch(funnel,/<details class="funnel-stage-details"/);
- assert.match(funnel,/<summary>Consultas erróneas <b>1 · 100,0%/);
+ assert.match(funnel,/Consultas erróneas<\/strong><span><b>1<\/b> <small>\(100,0%\)/);
  assert.doesNotMatch(exploration,/<details class="funnel-stage-details"/);
  assert.match(exploration,/Ajustar segmentación/);
  assert.match(funnel,/<details class="funnel-detail"/); // IDs siguen desplegables
@@ -58,4 +58,22 @@ test('Resumen contiene la exploración; Gestiones comerciales conserva seguimien
  assert.ok(panel.indexOf('id="result-resumen"')<panel.indexOf('aria-labelledby="exploracion-titulo"'));
  assert.ok(panel.indexOf('aria-labelledby="exploracion-titulo"')<panel.indexOf('id="result-analisis" class="result-panel" hidden'));
  assert.ok(panel.indexOf('id="result-analisis" class="result-panel" hidden')<panel.indexOf('aria-labelledby="gestion-titulo"'));
+});
+
+test('las categorías de ingresos no se duplican y las gestiones usan base derivados',()=>{
+ const r=calcularResultados([
+  {...base,chatwoot_conversation_id:1803,asignado_manual:true,derivado:true,respondio_cliente:false,demo_coordinada:true},
+  {...base,chatwoot_conversation_id:3743,derivado:true,demo_coordinada:true,demo_realizada:true,estado_prospecto:'perdido'},
+  {...base,chatwoot_conversation_id:3,clasificacion:'consulta_erronea',derivado:true},
+  {...base,chatwoot_conversation_id:4,respondio_cliente:true},
+  {...base,chatwoot_conversation_id:5,derivado:true,confirmado:true},
+ ]);
+ const l=r.listas;
+ assert.equal(l.errores.length+l.silencioInicial.length+l.noAvanzaron.length+l.derivados.length,l.ingresos.length);
+ assert.equal(l.derivados.length,2);assert.equal(l.coordinadas.length,1);assert.equal(l.perdidas.length,1);
+ const ingreso=renderEmbudo(r),gestion=renderResultadosGestiones(r);
+ assert.doesNotMatch(ingreso,/Demos realizadas|Confirmados|Perdidos/);
+ assert.match(gestion,/Demos realizadas<\/strong><span><b>1<\/b> <small>\(50,0%\)/);
+ assert.match(gestion,/Perdidos/);
+ assert.match(consultaResultados('TRUE'),/cv.asignado_manual/);
 });

@@ -1160,3 +1160,16 @@ textarea { resize: vertical; min-height: 72px; }
 .result-panel .funnel-analysis-item{padding:8px}
 .result-panel .funnel-insight{font-size:13px;padding:8px;margin:0}
 @media(max-width:760px){.result-panel .control-stats-grid-four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Resumen comercial: dos bloques con métricas visibles y detalle opcional. */
+.result-panel .result-metric{padding:12px 0}
+.result-panel .result-metric:first-child{padding-top:0}
+.result-panel .result-metric .funnel-heading strong{font-size:15px}
+.result-panel .result-metric .funnel-heading span b{font-size:22px;font-weight:700}
+.result-panel .result-metric .funnel-track{height:8px}
+.result-metric-description{font-size:12px;margin:5px 0 1px;color:#475569}
+.result-metric .funnel-detail{margin-top:4px}
+.funnel-error{background:#b91c1c}
+.result-origin-details>summary,.result-exploration>summary{cursor:pointer;font-weight:600;font-size:14px;padding:8px 0}
+.result-origin-details[open] .control-stats-grid-four{grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px}
+@media(max-width:640px){.result-origin-details[open] .control-stats-grid-four{grid-template-columns:repeat(2,minmax(0,1fr))}}

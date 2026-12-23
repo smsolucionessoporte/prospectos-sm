@@ -4,7 +4,7 @@ const router = express.Router();
 const { pool } = require("../db");
 const { requireAuth, requireRol, layout } = require("../middleware/auth");
 const { businessMinutesBetween } = require("../salesBusinessTime");
-const { consultaResultados, calcularResultados, renderEmbudo, renderExploracion } = require("../crm/control-resultados");
+const { consultaResultados, calcularResultados, renderEmbudo, renderResultadosGestiones, renderExploracion } = require("../crm/control-resultados");
 const analisisChats = require("../crm/control-mensajes");
 
 const ESTADOS = {
@@ -1273,7 +1273,7 @@ const filtroUsuarioControl = esAdminControl
         ORDER BY p.actualizado_en DESC NULLS LAST, p.id DESC
         LIMIT 1
       ) p ON TRUE
-      WHERE ${filtro} AND p.estado = 'perdido'
+      WHERE ${filtro} AND NOT cv.asignado_manual AND cv.clasificacion IS DISTINCT FROM 'consulta_erronea' AND p.estado = 'perdido'
         AND (
           cv.derivado = TRUE OR p.demo_fecha IS NOT NULL
           OR EXISTS (
@@ -1321,7 +1321,7 @@ const gestionQuery = await pool.query(`
       ORDER BY p.actualizado_en DESC NULLS LAST, p.id DESC
       LIMIT 1
     ) p ON TRUE
-    WHERE ${filtro}
+    WHERE ${filtro} AND NOT cv.asignado_manual AND cv.clasificacion IS DISTINCT FROM 'consulta_erronea'
   ), clasificados AS (
     SELECT CASE
       WHEN estado_prospecto = 'confirmado' THEN 'confirmados'
@@ -1387,7 +1387,7 @@ const embudoVendedores = await pool.query(`
       ORDER BY p.actualizado_en DESC NULLS LAST, p.id DESC LIMIT 1
     ) p ON TRUE
     JOIN vendedores v ON v.id = COALESCE(p.demo_responsable, p.creado_por, cv.vendedor_id)
-    WHERE ${filtro} AND ${filtroVendedorEmbudo}
+    WHERE ${filtro} AND ${filtroVendedorEmbudo} AND NOT cv.asignado_manual AND cv.clasificacion IS DISTINCT FROM 'consulta_erronea'
   )
   SELECT vendedor_id, vendedor,
     COUNT(*) FILTER (WHERE derivado_efectivo)::int AS derivados,
@@ -1621,35 +1621,30 @@ ${esAdminControl ? `
   </div>
   <script src="/js/resultados-tabs.js" defer></script>
   <div id="result-resumen" class="result-panel">
-  <section class="control-flow-section" aria-labelledby="origen-titulo">
-    <div class="control-phase-header">
-      <div class="control-phase-number">01</div>
-      <div><h2 id="origen-titulo">Origen de los contactos</h2>
-        <p>Contactos ingresados durante el período seleccionado.</p></div>
-    </div>
-    <div class="control-stats-grid control-stats-grid-four">
-      ${renderControlStatCard({title:'Entraron', value:stats.entraron, description:'Total de contactos recibidos',cardClass:'stat-total'})}
-      ${renderControlStatCard({title:'Meta',value:stats.meta, description:`${porcentaje(stats.meta,stats.entraron)}% del total · Facebook e Instagram`,cardClass:'stat-meta'})}
-      ${renderControlStatCard({title:'Anuncio en estados',value:stats.estados, description:`${porcentaje(stats.estados,stats.entraron)}% del total · WhatsApp Estados`,cardClass:'stat-meta'})}
-      ${renderControlStatCard({title:'Google / Web', value:Number(stats.google||0)+Number(stats.web||0), description:`${porcentaje(Number(stats.google||0)+Number(stats.web||0),stats.entraron)}% del total`,cardClass:'stat-google'})}
-      ${renderControlStatCard({title:'Sin identificar',value:stats.sin_identificar||0,description:`${porcentaje(stats.sin_identificar||0,stats.entraron)}% del total`,cardClass:'stat-other'})}
-    </div>
-  </section>
-
   <section class="control-flow-section" aria-labelledby="bot-titulo">
     <div class="control-phase-header">
-      <div class="control-phase-number">02</div>
-      <div><h2 id="bot-titulo">Embudo de conversión</h2>
-        <p>Desde el ingreso hasta la confirmación comercial. Todas las barras comparadas con los ingresos.</p></div>
+      <div><h2 id="bot-titulo">Ingresos y derivaciones</h2></div>
     </div>
     ${renderEmbudo(resultados)}
+    <details class="result-origin-details">
+      <summary>Desglose de ingresos por origen</summary>
+      <div class="control-stats-grid control-stats-grid-four">
+        ${renderControlStatCard({title:'Meta',value:stats.meta,description:`${porcentaje(stats.meta,stats.entraron)}% del total`,cardClass:'stat-meta'})}
+        ${renderControlStatCard({title:'Anuncio en estados',value:stats.estados,description:`${porcentaje(stats.estados,stats.entraron)}% del total`,cardClass:'stat-meta'})}
+        ${renderControlStatCard({title:'Google / Web',value:Number(stats.google||0)+Number(stats.web||0),description:`${porcentaje(Number(stats.google||0)+Number(stats.web||0),stats.entraron)}% del total`,cardClass:'stat-google'})}
+        ${renderControlStatCard({title:'Sin identificar',value:stats.sin_identificar||0,description:`${porcentaje(stats.sin_identificar||0,stats.entraron)}% del total`,cardClass:'stat-other'})}
+      </div>
+    </details>
+  </section>
+  <section class="control-flow-section" aria-labelledby="resultados-gestiones-titulo">
+    <div class="control-phase-header">
+      <div><h2 id="resultados-gestiones-titulo">Resultados de gestiones comerciales</h2></div>
+    </div>
+    ${renderResultadosGestiones(resultados)}
   </section>
 
-  <section class="control-flow-section" aria-labelledby="exploracion-titulo">
-    <div class="control-phase-header">
-      <div><h2 id="exploracion-titulo">Exploración de motivos de no conversión</h2>
-        <p>Diagnóstico del período seleccionado, con señales del embudo y motivos registrados.</p></div>
-    </div>
+  <details class="control-flow-section result-exploration" aria-labelledby="exploracion-titulo">
+    <summary id="exploracion-titulo">Exploración de motivos de no conversión</summary>
     ${renderExploracion(resultados,perdidasPorMotivo)}
     <div class="funnel-card funnel-chat-review">
       <h3>Análisis de conversaciones de Chatwoot</h3>
@@ -1660,7 +1655,7 @@ ${esAdminControl ? `
       <p class="funnel-note">Señales por coincidencias de texto, no conclusiones definitivas. Un mismo contacto puede aparecer en varios motivos. La revisión puede tardar algunos minutos.</p>
     </div>
     <script src="/js/control-mensajes.js" defer></script>
-  </section>
+  </details>
 
   </div>
   <div id="result-analisis" class="result-panel" hidden>

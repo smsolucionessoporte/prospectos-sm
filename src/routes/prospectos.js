@@ -419,9 +419,9 @@ router.post("/api/prospectos/reasignar", express.json(), async (req, res) => {
       SET
         vendedor_id = $2,
         vendedor_nombre = $3,
-        derivado = TRUE,
-        fecha_derivacion = COALESCE(fecha_derivacion,NOW()),
-        fecha_inicio_espera_vendedor = CASE WHEN $4 = 'manual' AND NOT $5::boolean THEN NULL ELSE NOW() END,
+        derivado = NOT asignado_manual,
+        fecha_derivacion = CASE WHEN asignado_manual THEN fecha_derivacion ELSE COALESCE(fecha_derivacion,NOW()) END,
+        fecha_inicio_espera_vendedor = CASE WHEN asignado_manual THEN NULL WHEN $4 = 'manual' AND NOT $5::boolean THEN NULL ELSE NOW() END,
         actualizado_en = NOW()
       WHERE chatwoot_conversation_id = $1
       `,
@@ -575,6 +575,7 @@ router.get("/api/prospectos/etapa-chatwoot/:conversationId", async (req, res) =>
            WHERE x.chatwoot_conversation_id=$1
              AND x.motivo='cliente_activo'
         ) THEN 'cliente_activo'
+        WHEN EXISTS (SELECT 1 FROM control_ventas cv WHERE cv.chatwoot_conversation_id=$1 AND cv.asignado_manual) THEN 'asignado_manual'
         ELSE (SELECT p.estado FROM crm_prospectos_comerciales p
           WHERE p.chatwoot_conversation_id=$1 OR EXISTS (
             SELECT 1 FROM prospectos_chatwoot_conversaciones v
@@ -654,6 +655,7 @@ router.post("/api/control-ventas/evento", express.json(), async (req, res) => {
     "derivacion",
     "espera_vendedor",
     "cancelar_espera_vendedor",
+    "asignado_manual",
     "respuesta_vendedor",
   ];
 
@@ -705,6 +707,10 @@ router.post("/api/control-ventas/evento", express.json(), async (req, res) => {
         origen_detalle || null,
       ],
     );
+
+    if (evento === "asignado_manual") {
+      await require("../crm/asignado-manual").marcarAsignadoManual(pool,chatwoot_conversation_id);
+    }
 
     if (evento === "respuesta_cliente") {
       await pool.query(
@@ -801,7 +807,7 @@ if (evento === "consulta_erronea") {
             COALESCE(fecha_inicio_espera_vendedor, NOW()),
           actualizado_en = NOW()
           WHERE chatwoot_conversation_id = $1
-            AND COALESCE(clasificacion, '') <> 'consulta_erronea'
+            AND NOT asignado_manual AND COALESCE(clasificacion, '') <> 'consulta_erronea'
           `,
         [
           chatwoot_conversation_id,
@@ -829,7 +835,7 @@ if (evento === "consulta_erronea") {
           actualizado_en = NOW()
         WHERE chatwoot_conversation_id = $1
           AND derivado = TRUE
-          AND COALESCE(clasificacion, '') <> 'consulta_erronea'
+          AND NOT asignado_manual AND COALESCE(clasificacion, '') <> 'consulta_erronea'
         `,
         [chatwoot_conversation_id],
       );

@@ -34,6 +34,7 @@ function buildEligibility({ origen, desde, hasta }, startIndex = 1) {
     'cv.respondio_cliente = FALSE',
     "COALESCE(cv.clasificacion, '') <> 'consulta_erronea'",
     'cv.derivado = FALSE',
+    'NOT cv.asignado_manual',
     `NOT EXISTS (
       SELECT 1
       FROM crm_prospectos_comerciales p
@@ -394,7 +395,7 @@ async function procesarCampaniasPendientes() {
     for (const d of destinatarios) {
       try {
         const { rows: control } = await pool.query(
-          `SELECT respondio_cliente, clasificacion, derivado
+          `SELECT respondio_cliente, clasificacion, derivado, asignado_manual
              FROM crm_control_ventas_comercial
             WHERE chatwoot_conversation_id = $1
             LIMIT 1`,
@@ -413,6 +414,7 @@ async function procesarCampaniasPendientes() {
           !actual || exclusiones.length > 0 ||
           actual.respondio_cliente === true ||
           actual.clasificacion === 'consulta_erronea' ||
+          actual.asignado_manual === true ||
           actual.derivado === true
         ) {
           await marcarDestinatario(d.id, 'omitido', 'Dejó de cumplir el segmento antes del envío');
@@ -426,7 +428,7 @@ async function procesarCampaniasPendientes() {
         }
 
         const labels = (estadoChatwoot.labels || []).map((x) => String(x).toLowerCase());
-        const bloqueadas = ['consulta-erronea', 'cliente-activo', 'derivar-ventas', 'contactado-ventas'];
+        const bloqueadas = ['consulta-erronea', 'cliente-activo', 'derivar-ventas', 'contactado-ventas', 'asignado-manual', 'consulta-soporte', 'bloqueado-bot'];
         const motivo = bloqueadas.find((label) => labels.includes(label));
         if (motivo) {
           await marcarDestinatario(d.id, 'omitido', `Etiqueta excluyente: ${motivo}`);

@@ -33,7 +33,7 @@ function consultaResultados(filtro) {
         AND NOT EXISTS(SELECT 1 FROM crm_prospectos_comerciales a WHERE a.id=p.id)
     )
     SELECT cv.chatwoot_conversation_id,cv.origen,cv.respondio_cliente,cv.clasificacion,
-      cv.derivado,cv.fecha_ingreso,cv.fecha_derivacion,cv.fecha_primera_respuesta_vendedor,
+      cv.derivado,cv.asignado_manual,cv.fecha_ingreso,cv.fecha_derivacion,cv.fecha_primera_respuesta_vendedor,
       cv.fecha_inicio_seguimiento_post_atencion,cv.fecha_respuesta_cliente_post_atencion,
       p.estado AS estado_prospecto,p.motivo_perdida,
       COALESCE(h.demo_coordinada,FALSE) AS demo_coordinada,
@@ -71,7 +71,7 @@ function calcularResultados(rows, ahora = Date.now()) {
     stats[['meta','estados','google','web'].includes(r.origen)?r.origen:'sin_identificar']++;
     const err = r.clasificacion === 'consulta_erronea';
     const respondio = r.respondio_cliente === true;
-    const derivado = !err && (r.derivado || r.demo_coordinada || r.demo_realizada || r.confirmado || r.prueba);
+    const derivado = !err && !r.asignado_manual && (r.derivado || r.demo_coordinada || r.demo_realizada || r.confirmado || r.prueba);
     if (respondio) add('respuesta');
     if (err) {add('errores'); continue;}
     if (!respondio && !derivado) add('silencioInicial');
@@ -116,20 +116,28 @@ function desglose(rows, all) {
   });
   return `<button type="button" class="funnel-origin-tip" title="${esc(lines.join('&#10;')).replace(/&amp;#10;/g,'&#10;')}" aria-label="${esc('Porcentaje sobre ingresos de cada canal. '+lines.join('; '))}">ⓘ<span class="funnel-tooltip" aria-hidden="true"><strong>Por origen</strong>${lines.map(x=>`<span>${esc(x)}</span>`).join('')}<small>Sobre ingresos de cada canal</small></span></button>`;
 }
+function renderMetricas(l, etapas, base, nota, mostrarOrigen = false) {
+  return `<div class="funnel-card result-metrics">${etapas.map(([label,key,description,color])=>{
+    const rows=l[key], n=rows.length;
+    return `<div class="funnel-row result-metric"><div class="funnel-heading"><strong>${esc(label)}</strong><span><b>${n}</b> <small>(${tasa(n,base)})</small>${mostrarOrigen?desglose(rows,l.ingresos):''}</span></div><div class="funnel-track" role="img" aria-label="${tasa(n,base)}"><div class="funnel-fill ${color}" style="width:${pct(n,base)}%"></div></div>${description?'<p class="result-metric-description">'+esc(description)+'</p>':''}<details class="funnel-detail"><summary>Ver conversaciones</summary><div class="funnel-ids">${n?rows.map(linkChat).join(' '):'Sin registros'}</div></details></div>`;
+  }).join('')}<p class="funnel-note">${esc(nota)}</p></div>`;
+}
 function renderEmbudo({listas:l}) {
-  const all=l.ingresos, total=all.length;
-  const etapas=[
-    ['Ingresaron','ingresos','', [['Consultas erróneas','errores',total],['No respondieron al primer mensaje','silencioInicial',total]]],
-    ['Enviaron un segundo mensaje o más','respuesta','', [['Respondieron, sin derivación','noAvanzaron',l.respuesta.length]]],
-    ['Derivaciones comerciales válidas','derivados','', [['Dejaron de responder tras atención humana, sin demo','silencioComercial',l.derivados.length],['Sin primera atención registrada, sin demo','sinAtender',l.derivados.length],['En seguimiento / respuesta no concluyente, sin demo','seguimientoIncierto',l.derivados.length]]],
-    ['Demostración coordinada','coordinadas','',[]],
-    ['Demostración realizada','realizadas','', [['Confirmados con demo realizada registrada','confirmadasDemo',l.realizadas.length]]],
-    ['Confirmaron','confirmadas','', [['Sin demo realizada registrada','confirmadasSinDemo',l.confirmadas.length]]],
-  ];
-  return `<div class="funnel-card">${etapas.map(([label,key,_,subs],i)=>{
-    const rows=l[key],n=rows.length;
-    return `<div class="funnel-row"><div class="funnel-heading"><strong>${label}</strong><span><b>${n}</b> <small>(${tasa(n,total)})</small>${desglose(rows,all)}</span></div><div class="funnel-track" role="img" aria-label="${tasa(n,total)} del ingreso"><div class="funnel-fill funnel-fill-${i}" style="width:${pct(n,total)}%"></div></div>${subs.length ? `<div class="funnel-stage-details"><div class="funnel-subs">${subs.map(([name,k,d])=>detalle(name,l[k],d,all)).join('')}</div></div>` : ''}</div>`;
-  }).join('')}<p class="funnel-note">Cada barra usa como base todos los ingresos del período. Se cuenta una conversación por etapa. Los pasos se recuperan del historial; ante datos faltantes no se inventan pasos (por ejemplo, una venta directa). ${l.derivadasSinRespuestaRegistrada.length ? l.derivadasSinRespuestaRegistrada.length+' derivaciones no tienen registrado el segundo mensaje.' : ''} Las ventas confirmadas archivadas como cliente activo se recuperan si tienen confirmación registrada desde el ingreso.</p></div>`;
+  return renderMetricas(l,[
+    ['Ingresaron','ingresos','Total de conversaciones del período.','funnel-fill-0'],
+    ['Consultas erróneas','errores','','funnel-error'],
+    ['No respondieron','silencioInicial','Sin nuevo mensaje del contacto después de su ingreso.','funnel-warning'],
+    ['Respondieron, sin derivación','noAvanzaron','Enviaron al menos un mensaje más, pero no completaron la calificación o no fueron derivados válidamente.','funnel-fill-1'],
+    ['Derivaciones (consultas comerciales válidas)','derivados','','funnel-fill-2']
+  ],l.ingresos.length,'Las cuatro categorías debajo de Ingresaron son excluyentes y suman el total. Los porcentajes se calculan sobre todos los ingresos. Las asignaciones manuales fuera de circuito no cuentan como derivaciones válidas.',true);
+}
+function renderResultadosGestiones({listas:l}) {
+  return renderMetricas(l,[
+    ['Se llegó a coordinar demo','coordinadas','','funnel-fill-3'],
+    ['Demos realizadas','realizadas','','funnel-fill-4'],
+    ['Confirmados','confirmadas','','funnel-fill-5'],
+    ['Perdidos','perdidas','Cierre comercial negativo registrado.','funnel-error']
+  ],l.derivados.length,'Porcentajes sobre las '+l.derivados.length+' derivaciones válidas. Los resultados reflejan hitos registrados y pueden solaparse: una misma oportunidad puede haber coordinado demo, realizado demo y confirmado o perdido. Un pendiente no es una pérdida.');
 }
 function renderExploracion({listas:l}, perdidas=[]) {
   const n=l.ingresos.length, d=l.derivados.length;
@@ -147,4 +155,4 @@ function renderExploracion({listas:l}, perdidas=[]) {
   const top=perdidas[0];
   return `<div class="funnel-card"><p class="funnel-insight">${n ? (mayor[1].length ? 'El mayor grupo pendiente o de interrupción observado es <strong>'+esc(mayor[0])+'</strong> ('+mayor[1].length+' contactos). '+esc(mayor[3]) : 'No se observan interrupciones registradas en estas etapas.') : 'No hay ingresos en este período.'} ${top ? 'Entre los cierres negativos registrados, el motivo más frecuente es <strong>'+esc(top.motivo)+'</strong> ('+Number(top.total)+').' : ''}</p><div class="funnel-analysis-grid">${items.map(([label,rows,base,action])=>`<div class="funnel-analysis-item"><div class="funnel-heading"><strong>${label}</strong><b>${rows.length} · ${tasa(rows.length,base)}</b></div><div class="funnel-track"><div class="funnel-fill funnel-warning" style="width:${pct(rows.length,base)}%"></div></div><div class="funnel-stage-details"><p>${action}</p>${detalle('Ver conversaciones',rows,base,l.ingresos)}</div></div>`).join('')}</div><p class="funnel-note">Señales de posible no conversión, no causas demostradas. Pueden solaparse. Silencio comercial: cierre explícito por falta de respuesta con atención registrada, o último mensaje humano posterior al del contacto, sin contestación durante al menos 24 h corridas y sincronización de las últimas 24 h. Pendientes y ausencia de datos no son pérdidas definitivas.</p></div>`;
 }
-module.exports={consultaResultados,calcularResultados,renderEmbudo,renderExploracion};
+module.exports={consultaResultados,calcularResultados,renderEmbudo,renderResultadosGestiones,renderExploracion};

@@ -22,5 +22,5 @@ test('reasignación y consulta de etapa reconocen conversaciones vinculadas a la
   const stage=route.slice(route.indexOf('router.get("/api/prospectos/etapa-chatwoot'),route.indexOf('// ─── CONTROL COMERCIAL DESDE CHATWOOT'));
   for(const fragment of [reassign,stage])assert.match(fragment,/FROM prospectos_chatwoot_conversaciones v\s+WHERE v.chatwoot_conversation_id=\$1 AND v.prospecto_id=p.id/);
   assert.match(reassign,/chatwoot_conversation_id = \$3/);
-  assert.match(reassign,/derivado = TRUE,\s*fecha_derivacion = COALESCE\(fecha_derivacion,NOW\(\)\)/);
+  assert.match(reassign,/derivado = NOT asignado_manual,\s*fecha_derivacion = CASE WHEN asignado_manual THEN fecha_derivacion ELSE COALESCE\(fecha_derivacion,NOW\(\)\) END/);
 });
