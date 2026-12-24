@@ -3283,7 +3283,12 @@ if (chatwootConversationId) {
     👉 Professional Plus:
     https://sm-soluciones.com/ayuda/docs/professional-plus/guia-paso-a-paso-professional-plus/
 
-    Nuestro equipo de Soporte continuará con la instalación, configuración y capacitación.`;
+    Nuestro equipo de Soporte continuará con la instalación, configuración y capacitación.
+
+    A partir de ahora, para cualquier consulta o asistencia técnica, comunicate con nuestro canal centralizado de soporte.
+
+    📲 Agendanos: +54 9 11 2287-3021
+    https://wa.me/5491122873021`;
 
           const enviado = await enviarPorChatwoot(
             telefono,
